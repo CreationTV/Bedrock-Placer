@@ -1,0 +1,40 @@
+{
+  "format_version": "1.20.10",
+  "minecraft:recipe_shaped": {
+    "description": {
+      "identifier": "mineblyat:placer"
+    },
+    "tags": ["crafting_table"],
+    "pattern": [
+      "CCC",
+      "RDR",
+      "CCC"
+    ],
+    "key": {
+      "C": {
+        "item": "minecraft:copper_ingot"
+      },
+      "R": {
+        "item": "minecraft:redstone"
+      },
+      "D": {
+        "item": "minecraft:dispenser"
+      }
+    },
+    "unlock": [
+      {
+        "item": "minecraft:copper_ingot"
+      },
+      {
+        "item": "minecraft:redstone"
+      },
+      {
+        "item": "minecraft:dispenser"
+      }
+    ],
+    "result": {
+      "item": "mineblyat:placer",
+      "count": 1
+    }
+  }
+}

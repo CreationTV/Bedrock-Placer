@@ -1,0 +1,28 @@
+{
+  "name": "placer-26.51-addon",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Placer, a redstone-triggered auto-placer with a native nine-slot container and optional vanilla-hopper bridge for Minecraft Bedrock 26.51",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/run-tests.mjs",
+    "verify": "node scripts/verify.mjs",
+    "assets": "node scripts/generate-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@minecraft/server": "2.10.0",
+    "@minecraft/vanilla-data": "1.26.50",
+    "@types/node": "^22.15.0",
+    "@types/pngjs": "^6.0.5",
+    "fflate": "^0.8.2",
+    "pngjs": "^7.0.0",
+    "typescript": "5.8.3"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CreationTV/Bedrock-Placer.git"
+  }
+}

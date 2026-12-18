@@ -1,0 +1,7 @@
+pack.name=Placer Resources [26.51]
+pack.description=Models, pixel art textures and interface strings for the Placer.
+item.mineblyat:placer=Placer
+item.mineblyat:placer.name=Placer
+item.mineblyat:placer.description=Store blocks and pulse with redstone to place them in front. Adjacent hoppers can feed or pull items automatically.
+tile.mineblyat:placer.name=Placer
+entity.mineblyat:placer.name=Placer

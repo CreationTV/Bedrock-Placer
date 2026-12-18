@@ -1,0 +1,7 @@
+pack.name=放置器 [26.51]
+pack.description=用红石脉冲把内部储存的完整方块逐个放置到面前，相邻漏斗可自动送入或抽取物品。
+item.mineblyat:placer=放置器
+item.mineblyat:placer.name=放置器
+item.mineblyat:placer.description=储存方块，通入红石脉冲即可向前逐个放置；相邻漏斗可自动补货或抽取。
+tile.mineblyat:placer.name=放置器
+entity.mineblyat:placer.name=放置器

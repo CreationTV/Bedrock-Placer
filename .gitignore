@@ -1,0 +1,17 @@
+/build/
+/dist/
+/dist-check-*/
+/.placer-*/
+/node_modules/
+/.research/
+/.acl-reports/
+*.log
+*.mcaddon
+*.mcpack
+.env
+.env.*
+/worlds/
+/bds/
+/backups/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,26 @@
+{
+  "resource_pack_name": "Placer_RP",
+  "texture_name": "atlas.terrain",
+  "padding": 8,
+  "num_mip_levels": 4,
+  "texture_data": {
+    "placer_front": {
+      "textures": "textures/blocks/placer_front"
+    },
+    "placer_back": {
+      "textures": "textures/blocks/placer_back"
+    },
+    "placer_left": {
+      "textures": "textures/blocks/placer_left"
+    },
+    "placer_right": {
+      "textures": "textures/blocks/placer_right"
+    },
+    "placer_top": {
+      "textures": "textures/blocks/placer_top"
+    },
+    "placer_bottom": {
+      "textures": "textures/blocks/placer_bottom"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# Pack files are distributed byte-for-byte, including their original line endings.
+packs/** -text whitespace=cr-at-eol
