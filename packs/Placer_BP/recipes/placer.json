@@ -7,7 +7,7 @@
     "tags": ["crafting_table"],
     "pattern": [
       "CCC",
-      "RDR",
+      "RQR",
       "CCC"
     ],
     "key": {
@@ -17,8 +17,8 @@
       "R": {
         "item": "minecraft:redstone"
       },
-      "D": {
-        "item": "minecraft:dispenser"
+      "Q": {
+        "item": "minecraft:quartz"
       }
     },
     "unlock": [
@@ -29,7 +29,7 @@
         "item": "minecraft:redstone"
       },
       {
-        "item": "minecraft:dispenser"
+        "item": "minecraft:quartz"
       }
     ],
     "result": {

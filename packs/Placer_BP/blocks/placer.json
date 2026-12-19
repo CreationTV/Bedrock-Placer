@@ -8,19 +8,45 @@
       },
       "traits": {
         "minecraft:placement_direction": {
-          "enabled_states": ["minecraft:facing_direction"],
+          "enabled_states": [
+            "minecraft:facing_direction"
+          ],
           "y_rotation_offset": 180
         }
+      },
+      "states": {
+        "mineblyat:horizontal": [
+          "north",
+          "south",
+          "west",
+          "east"
+        ]
       }
     },
     "components": {
       "minecraft:collision_box": {
-        "origin": [-8, 0, -8],
-        "size": [16, 16, 16]
+        "origin": [
+          -8,
+          0,
+          -8
+        ],
+        "size": [
+          16,
+          16,
+          16
+        ]
       },
       "minecraft:selection_box": {
-        "origin": [-8, 0, -8],
-        "size": [16, 16, 16]
+        "origin": [
+          -8,
+          0,
+          -8
+        ],
+        "size": [
+          16,
+          16,
+          16
+        ]
       },
       "minecraft:geometry": {
         "identifier": "geometry.mineblyat_placer"
@@ -75,7 +101,15 @@
         }
       },
       "minecraft:destructible_by_mining": {
-        "seconds_to_destroy": 3.5
+        "seconds_to_destroy": 11.6666667,
+        "item_specific_speeds": [
+          {
+            "item": {
+              "tags": "q.all_tags('minecraft:is_tool', 'minecraft:is_pickaxe')"
+            },
+            "destroy_speed": 3.5
+          }
+        ]
       },
       "minecraft:destructible_by_explosion": {
         "explosion_resistance": 6
@@ -89,17 +123,27 @@
         "propagates_power": true
       },
       "minecraft:tick": {
-        "interval_range": [8, 8],
+        "interval_range": [
+          8,
+          8
+        ],
         "looping": true
       },
-      "mineblyat:placer_logic": {}
+      "mineblyat:placer_logic": {},
+      "minecraft:tags": [
+        "minecraft:is_pickaxe_item_destructible"
+      ]
     },
     "permutations": [
       {
         "condition": "q.block_state('minecraft:facing_direction') == 'down'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [-90, 0, 0]
+            "rotation": [
+              -90,
+              0,
+              0
+            ]
           }
         }
       },
@@ -107,7 +151,11 @@
         "condition": "q.block_state('minecraft:facing_direction') == 'up'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [90, 0, 0]
+            "rotation": [
+              90,
+              0,
+              0
+            ]
           }
         }
       },
@@ -115,7 +163,11 @@
         "condition": "q.block_state('minecraft:facing_direction') == 'north'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [0, 0, 0]
+            "rotation": [
+              0,
+              0,
+              0
+            ]
           }
         }
       },
@@ -123,7 +175,11 @@
         "condition": "q.block_state('minecraft:facing_direction') == 'south'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [0, 180, 0]
+            "rotation": [
+              0,
+              180,
+              0
+            ]
           }
         }
       },
@@ -131,7 +187,11 @@
         "condition": "q.block_state('minecraft:facing_direction') == 'west'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [0, 90, 0]
+            "rotation": [
+              0,
+              90,
+              0
+            ]
           }
         }
       },
@@ -139,7 +199,11 @@
         "condition": "q.block_state('minecraft:facing_direction') == 'east'",
         "components": {
           "minecraft:transformation": {
-            "rotation": [0, -90, 0]
+            "rotation": [
+              0,
+              -90,
+              0
+            ]
           }
         }
       }

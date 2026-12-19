@@ -117,7 +117,7 @@ run(process.execPath, [tsc, "-p", join(root, "tsconfig.json"), "--outDir", compi
 // ---------------------------------------------------------------------------
 // 2. Bundle generated ESM files
 // ---------------------------------------------------------------------------
-const moduleOrder = ["directions.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"];
+const moduleOrder = ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"];
 const externalImports = [];
 const bodies = [];
 

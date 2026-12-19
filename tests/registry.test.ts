@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { MinecraftBlockTypes } from "@minecraft/vanilla-data";
+import { MinecraftBlockTypes, MinecraftItemTypes } from "@minecraft/vanilla-data";
 
+import { PLANT_BLOCKS, PLANT_IDS } from "../src/agriculture.js";
+import { EXPANSION_IDS } from "../src/expansion.js";
 import { FACINGS } from "../src/directions.js";
 import {
   BLOCK_REGISTRY,
@@ -77,31 +80,46 @@ test("the built-in vanilla data is the expected 1.26.50 snapshot", () => {
   assert.equal(vanillaIds.has(MinecraftBlockTypes.Deepslate), true);
 });
 
-test("the block registry contains exactly 272 unique whitelisted IDs", () => {
+const originalIds = [
+  ...CUBE_BASE_IDS,
+  ...PLAIN_WOOL_IDS,
+  ...STAINED_GLASS_IDS,
+  ...CONCRETE_IDS,
+  ...TERRACOTTA_IDS,
+  ...PLANKS_IDS,
+  ...PILLAR_IDS,
+  ...GRAVITY_IDS,
+];
+
+test("the exact 272 IDs shipped in 1.1.0 keep their original registry kinds", () => {
+  assert.equal(originalIds.length, 272);
+  assert.equal(new Set(originalIds).size, 272);
+  // SHA-256 of the sorted v1.1.0 SUPPORTED_BLOCKS.txt lines joined with LF.
+  const digest = createHash("sha256").update([...originalIds].sort().join("\n")).digest("hex");
+  assert.equal(digest, "a6c4320646192f277e636f890c194bdba719761063b12b418861fcbd23def62b");
+  const pillars = new Set<string>(PILLAR_IDS);
+  const gravity = new Set<string>(GRAVITY_IDS);
+  for (const typeId of originalIds) {
+    const kind = pillars.has(typeId) ? "pillar" : gravity.has(typeId) ? "gravity" : "cube";
+    assert.deepEqual(getBlockDefinition(typeId), { typeId, kind }, typeId);
+  }
+});
+
+test("every supported input occurs once in the registry and the published list", () => {
+  assert.equal(EXPANSION_IDS.length, 136);
+  assert.equal(PLANT_IDS.length, 72);
+  const declared = [...originalIds, ...EXPANSION_IDS, ...PLANT_IDS];
   const ids = Object.keys(BLOCK_REGISTRY);
-  const published = readFileSync(join(process.cwd(), "SUPPORTED_BLOCKS.txt"), "utf8").trim().split(/\r?\n/);
-  assert.deepEqual(published, [...ids].sort(), "published block list must match the registry");
-  assert.equal(ids.length, 272);
-  assert.equal(new Set(ids).size, 272);
-  const declared = [
-    ...CUBE_BASE_IDS,
-    ...PLAIN_WOOL_IDS,
-    ...STAINED_GLASS_IDS,
-    ...CONCRETE_IDS,
-    ...TERRACOTTA_IDS,
-    ...PLANKS_IDS,
-    ...PILLAR_IDS,
-    ...GRAVITY_IDS,
-  ];
-  assert.equal(declared.length, 272);
-  assert.equal(new Set(declared).size, 272);
+  assert.equal(new Set(declared).size, declared.length);
   assert.deepEqual(new Set(ids), new Set(declared));
+  const published = readFileSync(join(process.cwd(), "SUPPORTED_BLOCKS.txt"), "utf8").trim().split(/\r?\n/);
+  assert.deepEqual(published, [...ids].sort(), "published input list must match the registry");
 });
 
 test("registry kind totals match the audited catalogue", () => {
-  const totals: Record<BlockKind, number> = { cube: 0, pillar: 0, gravity: 0 };
+  const totals: Record<BlockKind, number> = { cube: 0, pillar: 0, gravity: 0, expansion: 0, plant: 0 };
   for (const definition of Object.values(BLOCK_REGISTRY)) totals[definition.kind]++;
-  assert.deepEqual(totals, { cube: 193, pillar: 60, gravity: 19 });
+  assert.deepEqual(totals, { cube: 193, pillar: 60, gravity: 19, expansion: 136, plant: PLANT_IDS.length });
   assert.equal(DYE_COLORS.length, 16);
   assert.equal(PLAIN_WOOL_IDS.length, 16);
   assert.equal(STAINED_GLASS_IDS.length, 16);
@@ -126,14 +144,62 @@ test("the registry and every definition are frozen against accidental mutation",
   }, TypeError);
 });
 
-test("every whitelisted ID exists in vanilla-data 1.26.50", () => {
-  const missing = Object.keys(BLOCK_REGISTRY).filter((typeId) => !vanillaIds.has(typeId));
-  assert.deepEqual(missing, []);
+test("every input and resulting block exists in the pinned vanilla data or is the placer itself", () => {
+  const items = new Set<string>(Object.values(MinecraftItemTypes));
+  assert.deepEqual(new Set(Object.keys(PLANT_BLOCKS)), new Set(PLANT_IDS));
+  assert.equal(getBlockDefinition(PLACER_ITEM_ID)?.kind, "expansion");
+  for (const [id, definition] of Object.entries(BLOCK_REGISTRY)) {
+    assert.equal(definition.typeId, id);
+    if (id === PLACER_ITEM_ID) continue;
+    assert.ok(items.has(id), `${id} is not an item`);
+    const blockId = definition.kind === "plant" ? PLANT_BLOCKS[id] : id;
+    assert.ok(vanillaIds.has(blockId), `${id} resolves to unknown block ${blockId}`);
+  }
 });
 
-test("registry kind agrees with the actual pillar_axis state of every ID", () => {
+test("the registry dispatches every expanded item to the placement planner for all six faces", () => {
+  for (const item of EXPANSION_IDS) {
+    assert.equal(getBlockDefinition(item)?.kind, "expansion", item);
+    for (const facing of FACINGS) {
+      const plan = makePlacementPlan(item, facing);
+      assert.equal(plan?.typeId, item, `${item} ${facing}`);
+      if (vanillaStateNames(item).includes("pillar_axis")) {
+        assert.equal(plan?.states?.pillar_axis, axisFor(facing), `${item} ${facing}`);
+      }
+    }
+  }
+  const context = { facing: "up", horizontal: "west", at: () => undefined } as const;
+  assert.equal(makePlacementPlan("minecraft:hopper", "up", context)?.states?.facing_direction, 0);
+  assert.equal(makePlacementPlan("minecraft:chest", "up", context)?.states?.["minecraft:cardinal_direction"], "west");
+  assert.equal(makePlacementPlan(PLACER_ITEM_ID, "up", context)?.states?.["mineblyat:horizontal"], "west");
+});
+
+test("plant inputs require a real planting context and map to the block, not the seed", () => {
+  for (const item of PLANT_IDS) {
+    assert.equal(getBlockDefinition(item)?.kind, "plant", item);
+    assert.equal(makePlacementPlan(item, "north"), undefined, item);
+  }
+  const farmland = {
+    facing: "east",
+    horizontal: "east",
+    at: (_x: number, y: number, _z: number) => ({
+      typeId: y === -1 ? "minecraft:farmland" : "minecraft:air", light: 15, sky: 15,
+    }),
+  } as const;
+  for (const [item, block] of Object.entries({
+    wheat_seeds: "wheat", beetroot_seeds: "beetroot", carrot: "carrots",
+    potato: "potatoes", pumpkin_seeds: "pumpkin_stem", melon_seeds: "melon_stem",
+  })) {
+    const plan = makePlacementPlan(`minecraft:${item}`, "east", farmland);
+    assert.equal(plan?.typeId, `minecraft:${block}`, item);
+    assert.equal(plan?.states?.growth, 0, item);
+  }
+});
+
+test("registry kind agrees with the actual pillar_axis state of all original IDs", () => {
   const mismatches: string[] = [];
-  for (const [typeId, definition] of Object.entries(BLOCK_REGISTRY)) {
+  for (const typeId of originalIds) {
+    const definition = BLOCK_REGISTRY[typeId];
     const states = vanillaStateNames(typeId);
     const hasPillarAxis = states.includes("pillar_axis");
     if (definition.kind === "pillar") {
@@ -290,35 +356,27 @@ test("every gravity block is whitelisted with no explicit states", () => {
   }
 });
 
-test("unsafe, non-solid, fluid, block-entity, gravity-falling, and functional blocks are excluded", () => {
+test("unsupported blocks, raw crop outputs and arbitrary add-ons remain excluded", () => {
   const excluded = [
+    "other:placer",
+    "minecraft:wheat",
+    "minecraft:beetroot",
+    "minecraft:reeds",
+    "minecraft:cocoa",
+    "minecraft:sweet_berry_bush",
     "minecraft:air",
     "minecraft:cave_air",
     "minecraft:water",
     "minecraft:flowing_water",
     "minecraft:lava",
     "minecraft:flowing_lava",
-    "minecraft:ice",
     "minecraft:frosted_ice",
-    "minecraft:soul_sand",
-    "minecraft:mud",
     "minecraft:farmland",
-    "minecraft:chest",
-    "minecraft:trapped_chest",
-    "minecraft:barrel",
-    "minecraft:hopper",
-    "minecraft:dispenser",
-    "minecraft:dropper",
-    "minecraft:furnace",
-    "minecraft:crafting_table",
     "minecraft:enchanting_table",
     "minecraft:spawner",
     "minecraft:brewing_stand",
     "minecraft:beacon",
-    "minecraft:ender_chest",
     "minecraft:shulker_box",
-    "minecraft:piston",
-    "minecraft:sticky_piston",
     "minecraft:tnt",
     "minecraft:bedrock",
     "minecraft:barrier",
@@ -341,8 +399,6 @@ test("unsafe, non-solid, fluid, block-entity, gravity-falling, and functional bl
     "minecraft:white_carpet",
     "minecraft:white_candle",
     "minecraft:amethyst_cluster",
-    "minecraft:oak_leaves",
-    "minecraft:anvil",
     "minecraft:conduit",
   ];
   for (const typeId of excluded) {

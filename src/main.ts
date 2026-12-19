@@ -14,11 +14,15 @@ import {
   type BlockCustomComponent,
   type Container,
   type Dimension,
-  type ItemStack,
+  type Entity,
+  GameMode,
+  ItemStack,
 } from "@minecraft/server";
 
 import {
   PlacerController,
+  horizontalFromYaw,
+  isWaterSourceBlock,
   type GameClock,
   type PlacerInventory,
   type PlacerLogger,
@@ -36,7 +40,9 @@ import {
 import {
   PLACER_BLOCK_ID,
   PLACER_COMPONENT_NAME,
+  PLACER_INVENTORY_SIZE,
   type BlockPlan,
+  type BlockStateValue,
 } from "./registry.js";
 import {
   HOPPER_BLOCK_ID,
@@ -51,6 +57,7 @@ import {
 import { placementSoundFor } from "./placementSounds.js";
 
 const FACING_STATE = "minecraft:facing_direction";
+const HORIZONTAL_STATE = "mineblyat:horizontal";
 
 const logger: PlacerLogger = {
   info(message: string): void {
@@ -105,6 +112,109 @@ function rawFacingState(block: Block): string | number | undefined {
     // A non-placer or malformed block has no usable facing.
   }
   return undefined;
+}
+
+function rawHorizontalState(block: Block): string | number | undefined {
+  try {
+    const permutation = block.permutation as unknown as {
+      getState(name: string): unknown;
+    };
+    const value = permutation.getState(HORIZONTAL_STATE);
+    if (typeof value === "string" || typeof value === "number") return value;
+  } catch {
+    // Older placer permutations may not carry the custom horizontal state.
+  }
+  return undefined;
+}
+
+function isBlockStateValue(value: unknown): value is BlockStateValue {
+  return (
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "boolean"
+  );
+}
+
+function readBlockStates(block: Block): Readonly<Record<string, BlockStateValue>> | undefined {
+  try {
+    const raw = block.permutation.getAllStates() as Record<string, unknown>;
+    const out: Record<string, BlockStateValue> = {};
+    let any = false;
+    for (const [name, value] of Object.entries(raw)) {
+      if (isBlockStateValue(value)) {
+        out[name] = value;
+        any = true;
+      }
+    }
+    return any ? Object.freeze(out) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readWaterlogged(block: Block): boolean | undefined {
+  try {
+    const value = (block as unknown as { isWaterlogged?: unknown }).isWaterlogged;
+    return typeof value === "boolean" ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Environment brightness and sky brightness for a loaded block. */
+function readLightLevels(block: Block): { readonly light?: number; readonly sky?: number } {
+  const out: { light?: number; sky?: number } = {};
+  try {
+    const light = block.getLightLevel();
+    if (typeof light === "number" && Number.isFinite(light)) out.light = light;
+  } catch {
+    // Light is optional context; an unavailable reading stays undefined.
+  }
+  try {
+    const sky = block.getSkyLightLevel();
+    if (typeof sky === "number" && Number.isFinite(sky)) out.sky = sky;
+  } catch {
+    // Sky light is optional context; an unavailable reading stays undefined.
+  }
+  return out;
+}
+
+function worldBlockOf(block: Block): WorldBlock {
+  let inventory: PlacerInventory | undefined;
+  if (block.typeId === PLACER_BLOCK_ID) {
+    try {
+      const component = block.getComponent("minecraft:inventory") as
+        | BlockInventoryComponent
+        | undefined;
+      if (component?.container !== undefined) inventory = wrapContainer(component.container);
+    } catch {
+      inventory = undefined;
+    }
+  }
+  const states = readBlockStates(block);
+  const waterlogged = readWaterlogged(block);
+  const { light, sky } = readLightLevels(block);
+  const out: {
+    typeId: string;
+    isAir: boolean;
+    facing?: string | number;
+    states?: Readonly<Record<string, BlockStateValue>>;
+    waterlogged?: boolean;
+    horizontal?: string | number;
+    light?: number;
+    sky?: number;
+    inventory?: PlacerInventory;
+  } = { typeId: block.typeId, isAir: block.isAir };
+  const facing = rawFacingState(block);
+  if (facing !== undefined) out.facing = facing;
+  const horizontal = rawHorizontalState(block);
+  if (horizontal !== undefined) out.horizontal = horizontal;
+  if (states !== undefined) out.states = states;
+  if (waterlogged !== undefined) out.waterlogged = waterlogged;
+  if (light !== undefined) out.light = light;
+  if (sky !== undefined) out.sky = sky;
+  if (inventory !== undefined) out.inventory = inventory;
+  return out;
 }
 
 function wrapContainer(container: Container): PlacerInventory {
@@ -267,17 +377,119 @@ const hopperTransfers = new HopperTransferService<ItemStack>(
   (message) => logger.error(message),
 );
 
-function planStatesMatch(block: Block, plan: BlockPlan): boolean {
-  if (plan.states === undefined) return true;
+type BlockSpec = Pick<BlockPlan, "typeId" | "states" | "waterlogged" | "replaceWater">;
+
+function expectedWaterlogged(spec: BlockSpec): boolean | undefined {
+  if (spec.waterlogged !== undefined) return spec.waterlogged;
+  return spec.replaceWater === true ? true : undefined;
+}
+
+function permutationMatchesStates(
+  permutation: BlockPermutation,
+  states: BlockSpec["states"],
+): boolean {
+  if (states === undefined) return true;
   try {
-    const permutation = block.permutation as unknown as {
-      getState(name: string): string | number | boolean | undefined;
-    };
-    for (const [state, expected] of Object.entries(plan.states)) {
-      const actual = permutation.getState(state);
-      if (String(actual) !== String(expected)) return false;
+    const raw = permutation.getAllStates() as Record<string, unknown>;
+    for (const [state, expected] of Object.entries(states)) {
+      if (!Object.prototype.hasOwnProperty.call(raw, state)) return false;
+      if (String(raw[state]) !== String(expected)) return false;
     }
     return true;
+  } catch {
+    return false;
+  }
+}
+
+function resolvePlanPermutation(spec: BlockSpec): BlockPermutation | undefined {
+  try {
+    const permutation = BlockPermutation.resolve(spec.typeId as never, spec.states as never);
+    if (permutation.type.id !== spec.typeId) return undefined;
+    // Resolve fills omitted states with defaults. Check every explicitly requested state
+    // before mutating anything, so an unsupported value can never be half-applied.
+    if (!permutationMatchesStates(permutation, spec.states)) return undefined;
+    return permutation;
+  } catch {
+    return undefined;
+  }
+}
+
+function blockStatesMatch(block: Block, states: BlockSpec["states"]): boolean {
+  if (states === undefined) return true;
+  try {
+    const raw = block.permutation.getAllStates() as Record<string, unknown>;
+    for (const [state, expected] of Object.entries(states)) {
+      if (!Object.prototype.hasOwnProperty.call(raw, state)) return false;
+      if (String(raw[state]) !== String(expected)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Vanilla can absorb water or turn on a lamp during setPermutation itself.
+// These are successful placements, including for post-write verification.
+function placedTypeMatches(actual: string, requested: string): boolean {
+  return actual === requested ||
+    (requested === "minecraft:sponge" && actual === "minecraft:wet_sponge") ||
+    (requested === "minecraft:redstone_lamp" && actual === "minecraft:lit_redstone_lamp");
+}
+
+function blockMatchesSpec(block: Block, spec: BlockSpec): boolean {
+  if (!placedTypeMatches(block.typeId, spec.typeId) || !blockStatesMatch(block, spec.states)) return false;
+  const waterlogged = expectedWaterlogged(spec);
+  if (waterlogged !== undefined && readWaterlogged(block) !== waterlogged) return false;
+  return true;
+}
+
+function blockTypeAndStatesMatch(block: Block, spec: BlockSpec): boolean {
+  return (
+    placedTypeMatches(block.typeId, spec.typeId) &&
+    blockStatesMatch(block, spec.states)
+  );
+}
+
+function resolveWaterRestorePermutation(original?: WorldBlock): BlockPermutation {
+  if (original !== undefined && isWaterSourceBlock(original)) {
+    try {
+      const permutation = BlockPermutation.resolve(
+        original.typeId as never,
+        original.states as never,
+      );
+      if (permutation.type.id === original.typeId) return permutation;
+    } catch {
+      // Fall through to the canonical source-water permutation.
+    }
+  }
+  return BlockPermutation.resolve("minecraft:water", { liquid_depth: 0 } as never);
+}
+
+/**
+ * Restores the pre-placement cell: air for an ordinary placement, the original source
+ * water (type and state snapshot) for a water replacement. Returns true only after a
+ * verified readback.
+ */
+function restoreOriginalCell(
+  dimension: Dimension,
+  cell: Vec3,
+  original: WorldBlock | undefined,
+  replaceWater: boolean,
+): boolean {
+  try {
+    const current = getLoadedBlock(dimension.id, cell);
+    if (current === undefined) return false;
+    if (!replaceWater) {
+      current.setPermutation(BlockPermutation.resolve("minecraft:air"));
+      const after = getLoadedBlock(dimension.id, cell);
+      return after !== undefined && after.isAir;
+    }
+    const permutation = resolveWaterRestorePermutation(original);
+    current.setPermutation(permutation);
+    const after = getLoadedBlock(dimension.id, cell);
+    if (after === undefined) return false;
+    const expectedType = permutation.type.id;
+    return after.typeId === expectedType && !after.isAir;
   } catch {
     return false;
   }
@@ -287,23 +499,7 @@ const runtimeWorld: PlacerWorld = {
   getBlock(dimensionId: string, location: Vec3): WorldBlock | undefined {
     const block = getLoadedBlock(dimensionId, location);
     if (block === undefined) return undefined;
-
-    let inventory: PlacerInventory | undefined;
-    if (block.typeId === PLACER_BLOCK_ID) {
-      const component = block.getComponent("minecraft:inventory") as
-        | BlockInventoryComponent
-        | undefined;
-      if (component?.container !== undefined) {
-        inventory = wrapContainer(component.container);
-      }
-    }
-
-    return {
-      typeId: block.typeId,
-      isAir: block.isAir,
-      facing: rawFacingState(block),
-      inventory,
-    };
+    return worldBlockOf(block);
   },
 
   hasEntityCollision(dimensionId: string, cell: Vec3): boolean {
@@ -332,52 +528,161 @@ const runtimeWorld: PlacerWorld = {
 
   placeBlock(dimensionId: string, cell: Vec3, plan: BlockPlan): boolean {
     try {
+      const dimension = resolveDimension(dimensionId);
+      if (dimension === undefined) return false;
       const target = getLoadedBlock(dimensionId, cell);
-      if (target === undefined || !target.isAir) return false;
-
-      // Resolve before mutating. Throws on an unknown block or unsupported state.
-      const permutation = BlockPermutation.resolve(plan.typeId, plan.states);
-      if (permutation.type.id !== plan.typeId) return false;
-
-      target.setPermutation(permutation);
-
-      const after = getLoadedBlock(dimensionId, cell);
-      if (after !== undefined && after.typeId === plan.typeId && planStatesMatch(after, plan)) {
-        return true;
+      if (target === undefined) return false;
+      const original = worldBlockOf(target);
+      const waterSource = isWaterSourceBlock(original);
+      if (plan.replaceWater === true) {
+        if (!waterSource) return false;
+      } else if (!target.isAir) {
+        return false;
       }
 
-      // setPermutation already ran. Never report a plain failure without first trying to
-      // undo our own write, otherwise the controller would leave the placed block in the
-      // world while keeping the item in the container (duplication).
-      try {
-        const current = getLoadedBlock(dimensionId, cell);
-        if (current !== undefined && current.typeId === plan.typeId) {
-          current.setPermutation(BlockPermutation.resolve("minecraft:air"));
+      const aboveCell: Vec3 | undefined =
+        plan.above === undefined ? undefined : { x: cell.x, y: cell.y + 1, z: cell.z };
+      if (plan.above !== undefined && aboveCell !== undefined) {
+        if (plan.above.replaceWater === true || plan.above.above !== undefined) return false;
+        const upper = getLoadedBlock(dimensionId, aboveCell);
+        if (upper === undefined || !upper.isAir) return false;
+      }
+
+      // Resolve every permutation before the first mutation. An unknown block, unknown
+      // state or mismatched resolved ID fails without writing anything.
+      const basePermutation = resolvePlanPermutation(plan);
+      if (basePermutation === undefined) return false;
+      const abovePermutation =
+        plan.above === undefined ? undefined : resolvePlanPermutation(plan.above);
+      if (plan.above !== undefined && abovePermutation === undefined) return false;
+      const baseWaterlogged = expectedWaterlogged(plan);
+      const aboveWaterlogged =
+        plan.above === undefined ? undefined : expectedWaterlogged(plan.above);
+
+      let baseMutated = false;
+      let aboveMutated = false;
+      const rollback = (): void => {
+        if (aboveMutated && aboveCell !== undefined && plan.above !== undefined) {
+          try {
+            const upper = getLoadedBlock(dimensionId, aboveCell);
+            if (upper !== undefined && blockTypeAndStatesMatch(upper, plan.above)) {
+              upper.setPermutation(BlockPermutation.resolve("minecraft:air"));
+              const afterUpper = getLoadedBlock(dimensionId, aboveCell);
+              if (afterUpper === undefined || !afterUpper.isAir) {
+                logger.error(`Placer could not remove the upper half of ${plan.typeId} during rollback`);
+              }
+            } else {
+              logger.error(`Placer upper half of ${plan.typeId} changed before rollback; left untouched`);
+            }
+          } catch (error) {
+            logger.error(`Placer upper-half rollback threw for ${plan.typeId}`, error);
+          }
         }
-      } catch (error) {
-        logger.error("Placer placement verification failed and rollback threw", error);
+        if (baseMutated) {
+          const restored = restoreOriginalCell(
+            dimension,
+            cell,
+            original,
+            plan.replaceWater === true,
+          );
+          if (!restored) {
+            logger.error(`Placer could not restore the base cell after failed placement of ${plan.typeId} at ${cell.x},${cell.y},${cell.z}`);
+          }
+        }
+      };
+
+      try {
+        target.setPermutation(basePermutation);
+        baseMutated = true;
+        if (baseWaterlogged !== undefined) target.setWaterlogged(baseWaterlogged);
+        const afterBase = getLoadedBlock(dimensionId, cell);
+        const baseSpec: BlockSpec = {
+          typeId: plan.typeId,
+          states: plan.states,
+          waterlogged: baseWaterlogged,
+        };
+        if (afterBase === undefined || !blockMatchesSpec(afterBase, baseSpec)) {
+          rollback();
+          return false;
+        }
+
+        if (plan.above !== undefined && aboveCell !== undefined && abovePermutation !== undefined) {
+          const upper = getLoadedBlock(dimensionId, aboveCell);
+          // Bedrock 26.51 creates the matching upper half for most tall plants.
+          // The upper cell was verified empty before the base write.
+          if (upper === undefined || (!upper.isAir && !blockMatchesSpec(upper, plan.above))) {
+            rollback();
+            return false;
+          }
+          aboveMutated = true;
+          if (upper.isAir) upper.setPermutation(abovePermutation);
+          if (aboveWaterlogged !== undefined) upper.setWaterlogged(aboveWaterlogged);
+          const afterUpper = getLoadedBlock(dimensionId, aboveCell);
+          const aboveSpec: BlockSpec = {
+            typeId: plan.above.typeId,
+            states: plan.above.states,
+            waterlogged: aboveWaterlogged,
+          };
+          if (afterUpper === undefined || !blockMatchesSpec(afterUpper, aboveSpec)) {
+            rollback();
+            return false;
+          }
+        }
+        return true;
+      } catch {
+        // A write or verification threw after at least one mutation. Undo our own writes
+        // before reporting failure so the controller never keeps an item for a half block.
+        rollback();
+        return false;
       }
-      return false;
     } catch {
       return false;
     }
   },
 
-  removeBlockIfMatches(dimensionId: string, cell: Vec3, plan: BlockPlan): boolean {
+  removeBlockIfMatches(
+    dimensionId: string,
+    cell: Vec3,
+    plan: BlockPlan,
+    original?: WorldBlock,
+  ): boolean {
     try {
+      const dimension = resolveDimension(dimensionId);
+      if (dimension === undefined) return false;
       const target = getLoadedBlock(dimensionId, cell);
-      if (
-        target === undefined ||
-        target.isAir ||
-        target.typeId !== plan.typeId ||
-        !planStatesMatch(target, plan)
-      ) {
-        return false;
+      if (target === undefined) return false;
+      const baseMatches = blockMatchesSpec(target, plan);
+      const aboveCell: Vec3 | undefined =
+        plan.above === undefined ? undefined : { x: cell.x, y: cell.y + 1, z: cell.z };
+      let upper: Block | undefined;
+      let aboveMatches = true;
+      if (plan.above !== undefined && aboveCell !== undefined) {
+        if (plan.above.replaceWater === true || plan.above.above !== undefined) return false;
+        upper = getLoadedBlock(dimensionId, aboveCell);
+        aboveMatches = upper !== undefined && blockMatchesSpec(upper, plan.above);
       }
-      target.setPermutation(BlockPermutation.resolve("minecraft:air"));
-      const after = getLoadedBlock(dimensionId, cell);
-      return after !== undefined && after.isAir;
-    } catch {
+      if (!baseMatches && !(plan.above !== undefined && aboveMatches)) return false;
+
+      let removedAbove = true;
+      if (plan.above !== undefined && aboveMatches && upper !== undefined) {
+        upper.setPermutation(BlockPermutation.resolve("minecraft:air"));
+        const afterUpper = getLoadedBlock(dimensionId, aboveCell as Vec3);
+        removedAbove = afterUpper !== undefined && afterUpper.isAir;
+        if (!removedAbove) {
+          logger.error(`Placer could not remove upper half of ${plan.typeId} during rollback`);
+        }
+      }
+
+      let restoredBase = false;
+      if (baseMatches) {
+        restoredBase = restoreOriginalCell(dimension, cell, original, plan.replaceWater === true);
+        if (!restoredBase) {
+          logger.error(`Placer could not restore base cell of ${plan.typeId} during rollback`);
+        }
+      }
+      return baseMatches && restoredBase && removedAbove && aboveMatches;
+    } catch (error) {
+      logger.error(`Placer rollback threw for ${plan.typeId}`, error);
       return false;
     }
   },
@@ -460,6 +765,24 @@ const placerComponent: BlockCustomComponent = {
       if (opening !== undefined && opening !== raw) {
         event.permutationToPlace = event.permutationToPlace.withState(FACING_STATE, opening);
       }
+      if (event.player !== undefined) {
+        try {
+          const yaw = event.player.getRotation().y;
+          const horizontal = horizontalFromYaw(yaw);
+          const permutation = event.permutationToPlace as unknown as {
+            getState(name: string): unknown;
+          };
+          if (permutation.getState(HORIZONTAL_STATE) !== horizontal) {
+            event.permutationToPlace = event.permutationToPlace.withState(
+              HORIZONTAL_STATE as never,
+              horizontal as never,
+            );
+          }
+        } catch (error) {
+          // Horizontal is presentation/context state; facing placement still proceeds.
+          logger.warn(`Placer could not set horizontal state: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
     } catch (error) {
       logger.error("beforeOnPlayerPlace adapter failed", error);
     }
@@ -508,6 +831,82 @@ const placerComponent: BlockCustomComponent = {
   },
 };
 
+// Bedrock 26.51 bypasses match_tool for Silk Touch on custom blocks. Keep
+// vanilla tool wear and native inventory drops. Only the extra, plain block
+// item created by this same break is eligible for removal.
+interface SilkBreak {
+  readonly tick: number;
+  readonly dimensionId: string;
+  readonly cell: Vec3;
+  readonly present: ReadonlySet<string>;
+  readonly stored: number;
+}
+const silkBreaks = new Map<string, SilkBreak>();
+
+function silkBreakKey(dimension: Dimension, cell: Vec3): string {
+  return `${dimension.id}|${cell.x},${cell.y},${cell.z}`;
+}
+
+function watchSilkBreaks(): void {
+  world.beforeEvents.playerBreakBlock.subscribe((event) => {
+    if (event.block.typeId !== PLACER_BLOCK_ID) return;
+    try {
+      const tool = event.itemStack;
+      if (!tool || tool.hasTag("minecraft:is_pickaxe") ||
+          !tool.getComponent("minecraft:enchantable")?.hasEnchantment("silk_touch") ||
+          event.player?.getGameMode() === GameMode.Creative) return;
+      const bin = event.block.getComponent("minecraft:inventory")?.container;
+      if (!bin || !bin.isValid || bin.size !== PLACER_INVENTORY_SIZE) return;
+      let stored = 0;
+      for (let slot = 0; slot < bin.size; slot++) {
+        const stack = bin.getItem(slot);
+        if (stack?.typeId === PLACER_BLOCK_ID) stored += stack.amount;
+      }
+      const cell = event.block.location;
+      const key = silkBreakKey(event.dimension, event.block.location);
+      const snapshot: SilkBreak = {
+        tick: system.currentTick, dimensionId: event.dimension.id, cell, stored,
+        present: new Set(event.dimension.getEntitiesAtBlockLocation(cell).map((entity) => entity.id)),
+      };
+      silkBreaks.set(key, snapshot);
+      // A different component can cancel the break after this callback.
+      system.runTimeout(() => {
+        if (silkBreaks.get(key) === snapshot) silkBreaks.delete(key);
+      }, 2);
+    } catch (error) {
+      logger.warn(`Placer could not record Silk Touch drop context: ${String(error)}`);
+    }
+  });
+
+  world.afterEvents.playerBreakBlock.subscribe((event) => {
+    if (event.brokenBlockPermutation.type.id !== PLACER_BLOCK_ID) return;
+    try {
+      const key = silkBreakKey(event.dimension, event.block.location);
+      const snapshot = silkBreaks.get(key);
+      if (!snapshot) return;
+      silkBreaks.delete(key);
+      const { x, y, z } = event.block.location;
+      const { cell, stored, present, dimensionId, tick } = snapshot;
+      if (x !== cell.x || y !== cell.y || z !== cell.z ||
+          event.dimension.id !== dimensionId || system.currentTick !== tick) return;
+      const plain = new ItemStack(PLACER_BLOCK_ID);
+      let total = 0;
+      let extra: Entity | undefined;
+      for (const entity of event.dimension.getEntitiesAtBlockLocation(cell)) {
+        if (entity.typeId !== "minecraft:item" || present.has(entity.id)) continue;
+        const stack = entity.getComponent("minecraft:item")?.itemStack;
+        if (stack?.typeId !== PLACER_BLOCK_ID) continue;
+        total += stack.amount;
+        if (stack.amount === 1 && stack.isStackableWith(plain)) extra = entity;
+      }
+      // Fail open in ambiguous cases, including an item already picked up.
+      if (total === stored + 1 && extra?.isValid) extra.remove();
+    } catch (error) {
+      logger.warn(`Placer could not reconcile Silk Touch drops: ${String(error)}`);
+    }
+  });
+}
+
 try {
   system.beforeEvents.startup.subscribe((startup) => {
     startup.blockComponentRegistry.registerCustomComponent(PLACER_COMPONENT_NAME, placerComponent);
@@ -516,3 +915,5 @@ try {
 } catch (error) {
   logger.error("Failed to subscribe to startup; the Placer component was not registered", error);
 }
+
+watchSilkBreaks();

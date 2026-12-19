@@ -4,27 +4,27 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d01",
-    "version": [1, 1, 0],
+    "version": [1, 2, 1],
     "min_engine_version": [1, 26, 50]
   },
   "modules": [
     {
       "type": "data",
       "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d02",
-      "version": [1, 1, 0]
+      "version": [1, 2, 1]
     },
     {
       "type": "script",
       "language": "javascript",
       "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d03",
       "entry": "scripts/placer.js",
-      "version": [1, 1, 0]
+      "version": [1, 2, 1]
     }
   ],
   "dependencies": [
     {
       "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d05",
-      "version": [1, 1, 0]
+      "version": [1, 2, 1]
     },
     {
       "module_name": "@minecraft/server",

@@ -1,20 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PLANT_BLOCKS } from "../src/agriculture.js";
 import { BLOCK_REGISTRY } from "../src/registry.js";
 import { placementSoundFor } from "../src/placementSounds.js";
 
 test("all supported blocks have a native placement event and valid pitch interval", () => {
   const events = new Set<string>();
-  for (const { typeId } of Object.values(BLOCK_REGISTRY)) {
+  for (const input of Object.keys(BLOCK_REGISTRY)) {
+    const typeId = PLANT_BLOCKS[input] ?? input;
     const low = placementSoundFor(typeId, () => 0);
     const high = placementSoundFor(typeId, () => 1);
     assert.ok(low && high, typeId);
-    assert.match(low.event, /^(place\.[a-z_]+|block\.[a-z_]+\.place)$/);
+    assert.match(low.event, /^(place\.[a-z_.]+|block\.[a-z_]+\.place|random\.anvil_land)$/);
     assert.ok(low.volume > 0 && low.volume <= 1);
     assert.ok(low.pitch > 0 && high.pitch >= low.pitch && high.pitch <= 2);
     events.add(low.event);
   }
-  assert.equal(events.size, 32);
+  assert.equal(events.size, 64);
   assert.equal(placementSoundFor("minecraft:air"), undefined);
 });
 

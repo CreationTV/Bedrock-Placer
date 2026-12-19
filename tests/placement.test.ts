@@ -237,7 +237,7 @@ test("non-block, unsupported, zero, and negative stacks are skipped; others stay
   const stacks: StackSpec[] = [
     [0, "minecraft:diamond", 64],
     [1, "minecraft:oak_stairs", 10],
-    [2, "minecraft:chest", 1],
+    [2, "minecraft:bedrock", 1],
     [3, "custom:not_a_block", 2],
     [4, STONE, 2],
     [5, "minecraft:water_bucket", 1],
@@ -262,7 +262,7 @@ test("only unsupported or empty stacks fail cleanly without placement or consump
   const h = withStacks(
     [
       [0, "minecraft:diamond_block_item_not_in_registry", 9],
-      [1, "minecraft:chest", 9],
+      [1, "minecraft:bedrock", 9],
       [2, "minecraft:oak_slab", 9],
       [3, STONE, 0],
       [4, OAK_LOG, -1],
@@ -488,7 +488,7 @@ test("consumeOne returning false rolls back the placed block exactly and keeps t
     plan: { typeId: STONE },
   });
   assert.equal(h.world.rolledBack, 1);
-  assert.equal(h.world.inspect(OVERWORLD, TARGET_FOR_FACING.north), undefined);
+  assert.equal(h.world.inspect(OVERWORLD, TARGET_FOR_FACING.north)?.typeId, "minecraft:air");
   assert.deepEqual(h.inventory.slots[0], { typeId: STONE, amount: 2 });
   assert.equal(h.world.failureSounds.length, 1);
   assert.equal(h.world.successSounds.length, 0);
@@ -502,7 +502,7 @@ test("consumeOne throwing logs the error, rolls back, and keeps the item", () =>
   assert.equal(h.world.placeCalls.length, 1);
   assert.equal(h.world.removeCalls.length, 1);
   assert.equal(h.world.rolledBack, 1);
-  assert.equal(h.world.inspect(OVERWORLD, TARGET_FOR_FACING.north), undefined);
+  assert.equal(h.world.inspect(OVERWORLD, TARGET_FOR_FACING.north)?.typeId, "minecraft:air");
   assert.deepEqual(h.inventory.slots[0], { typeId: STONE, amount: 1 });
   assert.equal(h.world.failureSounds.length, 1);
   assert.equal(h.world.successSounds.length, 0);

@@ -1,16 +1,10 @@
-/**
- * Curated auto-placer whitelist for Bedrock 26.51.
- *
- * Design rule: only plain, full-cube blocks whose default permutation is complete and
- * non-lossy. Stateful set-like blocks (mushroom caps), melting blocks (plain ice),
- * gravity-affected non-full blocks (soul sand, mud) and arbitrarily modded blocks are
- * deliberately excluded. The registry maps an exact item typeId to the block it is
- * allowed to place.
- * There is deliberately no fallback from arbitrary item IDs to blocks.
- */
-
+/** Item ID whitelist. Only the agriculture planner translates items to crops. */
 import type { Facing } from "./directions.js";
 import { pillarAxisForFacing } from "./directions.js";
+import { PLANT_IDS, plantPlan } from "./agriculture.js";
+import { EXPANSION_IDS, expansionPlan } from "./expansion.js";
+
+export type { Facing } from "./directions.js";
 
 export const PLACER_BLOCK_ID = "mineblyat:placer";
 export const PLACER_ITEM_ID = "mineblyat:placer";
@@ -18,7 +12,31 @@ export const PLACER_INVENTORY_SIZE = 9;
 export const PLACER_DELAY_TICKS = 4;
 export const PLACER_COMPONENT_NAME = "mineblyat:placer_logic";
 
-export type BlockKind = "cube" | "pillar" | "gravity";
+export type BlockKind = "cube" | "pillar" | "gravity" | "expansion" | "plant";
+
+export type BlockStateValue = string | number | boolean;
+
+export type Horizontal = "north" | "east" | "south" | "west";
+
+/** Immutable snapshot of a block cell used by environment-dependent placement plans. */
+export interface BlockSample {
+  readonly typeId: string;
+  readonly states?: Readonly<Record<string, BlockStateValue>>;
+  readonly waterlogged?: boolean;
+  readonly light?: number;
+  readonly sky?: number;
+}
+
+/**
+ * Read-only environment passed to the expansion and agriculture planners.
+ * Coordinates are relative to the placement target (the block directly in front of the
+ * placer), with +x east, +y up and +z south. `undefined` means the cell could not be read.
+ */
+export interface PlacementContext {
+  readonly facing: Facing;
+  readonly horizontal: Horizontal;
+  at(dx: number, dy: number, dz: number): BlockSample | undefined;
+}
 
 export interface BlockDefinition {
   readonly typeId: string;
@@ -27,7 +45,13 @@ export interface BlockDefinition {
 
 export interface BlockPlan {
   readonly typeId: string;
-  readonly states?: Readonly<Record<string, string>>;
+  readonly states?: Readonly<Record<string, BlockStateValue>>;
+  /** Request that the placed block is waterlogged (applied with the runtime API). */
+  readonly waterlogged?: boolean;
+  /** Allow replacing a source water cell; never permits lava, flowing water or other blocks. */
+  readonly replaceWater?: boolean;
+  /** Optional second block placed directly above the target (double-height plants). */
+  readonly above?: BlockPlan;
 }
 
 export type BlockRegistry = Readonly<Record<string, BlockDefinition>>;
@@ -279,6 +303,7 @@ export const CONCRETE_IDS = DYE_COLORS.map((color) => `minecraft:${color}_concre
 export const TERRACOTTA_IDS = DYE_COLORS.map((color) => `minecraft:${color}_terracotta`);
 export const PLANKS_IDS = WOOD_TYPES.map((wood) => `minecraft:${wood}_planks`);
 
+
 function buildRegistry(): BlockRegistry {
   const out: Record<string, BlockDefinition> = {};
   const add = (typeId: string, kind: BlockKind): void => {
@@ -293,6 +318,8 @@ function buildRegistry(): BlockRegistry {
   }
   for (const id of PILLAR_IDS) add(id, "pillar");
   for (const id of GRAVITY_IDS) add(id, "gravity");
+  for (const id of EXPANSION_IDS) add(id, "expansion");
+  for (const id of PLANT_IDS) add(id, "plant");
   return Object.freeze(out);
 }
 
@@ -311,11 +338,21 @@ export function getBlockDefinition(typeId: string): BlockDefinition | undefined 
  * Pillars get pillar_axis from the placer's facing; cubes and gravity blocks omit states
  * so the game's own default permutation is used.
  */
-export function makePlacementPlan(typeId: string, facing: Facing): BlockPlan | undefined {
+export function makePlacementPlan(
+  typeId: string,
+  facing: Facing,
+  context?: PlacementContext,
+): BlockPlan | undefined {
   const definition = getBlockDefinition(typeId);
   if (definition === undefined) return undefined;
   if (definition.kind === "pillar") {
     return { typeId, states: { pillar_axis: pillarAxisForFacing(facing) } };
+  }
+  if (definition.kind === "expansion") {
+    return expansionPlan(typeId, facing, context);
+  }
+  if (definition.kind === "plant") {
+    return plantPlan(typeId, facing, context);
   }
   return { typeId };
 }

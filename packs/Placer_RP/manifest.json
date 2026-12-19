@@ -4,14 +4,14 @@
     "name": "pack.name",
     "description": "pack.description",
     "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d05",
-    "version": [1, 1, 0],
+    "version": [1, 2, 1],
     "min_engine_version": [1, 26, 50]
   },
   "modules": [
     {
       "type": "resources",
       "uuid": "8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d06",
-      "version": [1, 1, 0]
+      "version": [1, 2, 1]
     }
   ],
   "metadata": {

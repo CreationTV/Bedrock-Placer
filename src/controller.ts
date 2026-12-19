@@ -21,11 +21,21 @@ import {
   isSupportedBlockType,
   makePlacementPlan,
   type BlockPlan,
+  type BlockSample,
+  type BlockStateValue,
+  type Horizontal,
+  type PlacementContext,
 } from "./registry.js";
 
 export interface SlotStack {
   readonly typeId: string;
   readonly amount: number;
+  /**
+   * Opaque item-stack payload (custom name, lore, container contents...). The controller
+   * never rebuilds a stack and never touches this field; consuming one item decrements
+   * only `amount` in place, so special data travels with the remaining stack.
+   */
+  readonly data?: unknown;
 }
 
 export interface PlacerInventory {
@@ -43,6 +53,12 @@ export interface WorldBlock {
   readonly isAir: boolean;
   /** Raw minecraft:facing_direction state, normalized by the controller. */
   readonly facing?: string | number;
+  /** All readable block states, used by environment-dependent plans. */
+  readonly states?: Readonly<Record<string, BlockStateValue>>;
+  readonly waterlogged?: boolean;
+  readonly horizontal?: string | number;
+  readonly light?: number;
+  readonly sky?: number;
   readonly inventory?: PlacerInventory;
 }
 
@@ -51,10 +67,21 @@ export interface PlacerWorld {
   getBlock(dimensionId: string, location: Vec3): WorldBlock | undefined;
   /** True when an entity's collision box overlaps the candidate cell. */
   hasEntityCollision(dimensionId: string, cell: Vec3): boolean;
-  /** Places `plan` in an air cell and verifies it; returns false on any failure. */
+  /**
+   * Places the complete `plan` (base, optional water replacement and optional upper half)
+   * transactionally and verifies it; returns false on any failure with no residual part.
+   */
   placeBlock(dimensionId: string, cell: Vec3, plan: BlockPlan): boolean;
-  /** Removes the freshly placed block only if it still matches `plan`. */
-  removeBlockIfMatches(dimensionId: string, cell: Vec3, plan: BlockPlan): boolean;
+  /**
+   * Removes the block(s) described by `plan` only while they still match and restores the
+   * original air/source-water cell. `original` is the pre-placement base snapshot.
+   */
+  removeBlockIfMatches(
+    dimensionId: string,
+    cell: Vec3,
+    plan: BlockPlan,
+    original?: WorldBlock,
+  ): boolean;
   playSuccess(dimensionId: string, cell: Vec3, facing: Facing, typeId: string): void;
   playFailure(dimensionId: string, cell: Vec3, facing: Facing): void;
 }
@@ -104,9 +131,168 @@ const NOOP_LOGGER: PlacerLogger = {
   error: () => undefined,
 };
 
+const WATER_TYPE_IDS: ReadonlySet<string> = new Set([
+  "minecraft:water",
+  "minecraft:flowing_water",
+]);
+
+const AIR_TYPE_IDS: ReadonlySet<string> = new Set([
+  "minecraft:air",
+  "minecraft:cave_air",
+  "minecraft:void_air",
+]);
+
 function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/**
+ * True only for a source water cell. Nonzero liquid_depth is flowing water and is never
+ * replaced. A plain `minecraft:water` without an exposed depth is treated as its default
+ * source depth (0); `flowing_water` without a readable depth fails closed.
+ */
+export function isWaterSourceBlock(
+  block: Pick<BlockSample, "typeId" | "states"> | undefined,
+): boolean {
+  if (block === undefined || !WATER_TYPE_IDS.has(block.typeId)) return false;
+  const depth = block.states?.liquid_depth;
+  if (depth === undefined) return block.typeId === "minecraft:water";
+  if (typeof depth === "number") return depth === 0;
+  if (typeof depth === "string") return depth.trim() === "0";
+  return false;
+}
+
+export function isAirSample(sample: BlockSample | undefined): boolean {
+  return sample !== undefined && AIR_TYPE_IDS.has(sample.typeId);
+}
+
+function isStateValue(value: unknown): value is BlockStateValue {
+  return (
+    typeof value === "string" ||
+    (typeof value === "number" && Number.isFinite(value)) ||
+    typeof value === "boolean"
+  );
+}
+
+function isValidSpec(
+  spec: BlockPlan | undefined,
+  allowAboveAndWater: boolean,
+): spec is BlockPlan {
+  if (spec === null || typeof spec !== "object") return false;
+  if (typeof spec.typeId !== "string" || spec.typeId.length === 0) return false;
+  if (spec.states !== undefined) {
+    if (spec.states === null || typeof spec.states !== "object" || Array.isArray(spec.states)) {
+      return false;
+    }
+    for (const value of Object.values(spec.states)) {
+      if (!isStateValue(value)) return false;
+    }
+  }
+  if (spec.waterlogged !== undefined && typeof spec.waterlogged !== "boolean") return false;
+  if (spec.replaceWater !== undefined && typeof spec.replaceWater !== "boolean") return false;
+  if (spec.above !== undefined) {
+    if (!allowAboveAndWater) return false;
+    if (!isValidSpec(spec.above, false)) return false;
+    // Only the base cell may replace water; the upper half always needs air.
+    if (spec.above.replaceWater === true) return false;
+  }
+  return true;
+}
+
+/** Normalizes a horizontal state value; unknown values fall back to the old block default north. */
+export function normalizeHorizontal(value: unknown): Horizontal {
+  if (typeof value === "string") {
+    const lower = value.toLowerCase();
+    if (lower === "north" || lower === "east" || lower === "south" || lower === "west") {
+      return lower;
+    }
+  }
+  return "north";
+}
+
+/** Converts a Minecraft yaw (degrees, 0=south, 90=west, 180=north, 270=east) to horizontal. */
+export function horizontalFromYaw(yaw: number): Horizontal {
+  if (!Number.isFinite(yaw)) return "north";
+  const normalized = ((yaw % 360) + 360) % 360;
+  if (normalized >= 45 && normalized < 135) return "west";
+  if (normalized >= 135 && normalized < 225) return "north";
+  if (normalized >= 225 && normalized < 315) return "east";
+  return "south";
+}
+
+function sampleOf(block: WorldBlock): BlockSample {
+  const sample: {
+    typeId: string;
+    states?: Readonly<Record<string, BlockStateValue>>;
+    waterlogged?: boolean;
+    light?: number;
+    sky?: number;
+  } = { typeId: block.typeId };
+  if (block.states !== undefined) sample.states = Object.freeze({ ...block.states });
+  if (block.waterlogged !== undefined) sample.waterlogged = block.waterlogged;
+  if (block.light !== undefined) sample.light = block.light;
+  if (block.sky !== undefined) sample.sky = block.sky;
+  return sample;
+}
+
+interface CachedContext {
+  readonly context: PlacementContext;
+  /** Returns the sample for an offset, reading the world at most once per coordinate. */
+  sampleAt(dx: number, dy: number, dz: number): BlockSample | undefined;
+}
+
+function createPlacementContext(
+  world: PlacerWorld,
+  dimensionId: string,
+  target: Vec3,
+  facing: Facing,
+  horizontal: Horizontal,
+  initialTarget: WorldBlock,
+): CachedContext {
+  const cache = new Map<string, BlockSample | undefined>();
+  const keyFor = (dx: number, dy: number, dz: number): string => `${dx},${dy},${dz}`;
+  cache.set(keyFor(0, 0, 0), sampleOf(initialTarget));
+
+  const sampleAt = (dx: number, dy: number, dz: number): BlockSample | undefined => {
+    if (
+      !Number.isInteger(dx) ||
+      !Number.isInteger(dy) ||
+      !Number.isInteger(dz) ||
+      !Number.isSafeInteger(target.x + dx) ||
+      !Number.isSafeInteger(target.y + dy) ||
+      !Number.isSafeInteger(target.z + dz)
+    ) {
+      return undefined;
+    }
+    const key = keyFor(dx, dy, dz);
+    if (cache.has(key)) return cache.get(key);
+
+    let sample: BlockSample | undefined;
+    try {
+      const block = world.getBlock(dimensionId, {
+        x: target.x + dx,
+        y: target.y + dy,
+        z: target.z + dz,
+      });
+      sample = block === undefined ? undefined : sampleOf(block);
+    } catch {
+      // A single unreadable neighbour must fail closed for plans that need it, without
+      // turning an ordinary block placement into an error.
+      sample = undefined;
+    }
+    cache.set(key, sample);
+    return sample;
+  };
+
+  const context: PlacementContext = Object.freeze({
+    facing,
+    horizontal,
+    at(dx: number, dy: number, dz: number): BlockSample | undefined {
+      return sampleAt(dx, dy, dz);
+    },
+  });
+  return { context, sampleAt };
 }
 
 export class PlacerController {
@@ -229,7 +415,7 @@ export class PlacerController {
 
     let success = false;
     try {
-      success = this.attempt(dimensionId, location, facing, block.inventory);
+      success = this.attempt(dimensionId, location, facing, block.inventory, block.horizontal);
     } catch (error) {
       this.log.error(`Placer attempt threw: ${describeError(error)}`, error);
       success = false;
@@ -242,7 +428,6 @@ export class PlacerController {
         this.log.warn(`Placer failure feedback threw: ${describeError(error)}`);
       }
     }
-
   }
 
   private attempt(
@@ -250,37 +435,105 @@ export class PlacerController {
     location: Vec3,
     facing: Facing,
     inventory: PlacerInventory | undefined,
+    rawHorizontal: string | number | undefined,
   ): boolean {
     if (inventory === undefined || inventory.size !== PLACER_INVENTORY_SIZE) return false;
 
-    const candidateSlots: number[] = [];
+    const candidates: Array<{ readonly slot: number; readonly typeId: string }> = [];
     for (let slot = 0; slot < PLACER_INVENTORY_SIZE; slot++) {
       const stack = inventory.getItem(slot);
       if (stack !== undefined && stack.amount > 0 && isSupportedBlockType(stack.typeId)) {
-        candidateSlots.push(slot);
+        candidates.push({ slot, typeId: stack.typeId });
       }
     }
-    if (candidateSlots.length === 0) return false;
+    if (candidates.length === 0) return false;
 
     const targetLocation = blockInFront(location, facing);
     const target = this.world.getBlock(dimensionId, targetLocation);
-    if (target === undefined || !target.isAir) return false;
-    if (this.world.hasEntityCollision(dimensionId, targetLocation)) return false;
+    if (target === undefined) return false;
+    const waterSource = isWaterSourceBlock(target);
+    // Only air or a source water cell can ever be a placement target. This keeps the
+    // ordinary non-air rejection path cheap and avoids context reads for sealed targets.
+    if (!target.isAir && !waterSource) return false;
+
+    const horizontal = normalizeHorizontal(rawHorizontal);
+    const { context, sampleAt } = createPlacementContext(
+      this.world,
+      dimensionId,
+      targetLocation,
+      facing,
+      horizontal,
+      target,
+    );
+    const aboveLocation: Vec3 = { x: targetLocation.x, y: targetLocation.y + 1, z: targetLocation.z };
+
+    const plans = new Map<number, BlockPlan>();
+    const eligible: number[] = [];
+    for (const candidate of candidates) {
+      const plan = makePlacementPlan(candidate.typeId, facing, context);
+      if (!isValidSpec(plan, true)) continue;
+      if (plan.replaceWater === true) {
+        if (!waterSource) continue;
+      } else if (!target.isAir) {
+        continue;
+      }
+      if (plan.above !== undefined) {
+        // Upper half: loaded, plain air, never water or another replaceable fluid.
+        if (!isAirSample(sampleAt(0, 1, 0))) continue;
+      }
+      plans.set(candidate.slot, plan);
+      eligible.push(candidate.slot);
+    }
+    if (eligible.length === 0) return false;
+
+    const collisions = new Map<string, boolean>();
+    const hasCollision = (cell: Vec3): boolean => {
+      const cellKey = `${cell.x},${cell.y},${cell.z}`;
+      const cached = collisions.get(cellKey);
+      if (cached !== undefined) return cached;
+      const blocked = this.world.hasEntityCollision(dimensionId, cell);
+      collisions.set(cellKey, blocked);
+      return blocked;
+    };
+
+    // Base-cell collision is checked once, before any random draw or slot consumption.
+    if (hasCollision(targetLocation)) return false;
+
+    // Only slots whose complete plan is valid in the current environment take part in
+    // the uniform draw. A blocked upper cell removes that stack without disturbing others.
+    const drawable = eligible.filter((slot) => {
+      const plan = plans.get(slot);
+      if (plan?.above === undefined) return true;
+      return !hasCollision(aboveLocation);
+    });
+    if (drawable.length === 0) return false;
 
     let roll = this.rng();
     if (!Number.isFinite(roll) || roll < 0) roll = 0;
     if (roll >= 1) roll = 1 - Number.EPSILON;
-    const pickedIndex = Math.min(candidateSlots.length - 1, Math.floor(roll * candidateSlots.length));
-    const slot = candidateSlots[pickedIndex];
+    const pickedIndex = Math.min(drawable.length - 1, Math.floor(roll * drawable.length));
+    const slot = drawable[pickedIndex];
     if (slot === undefined) return false;
 
-    // Re-read the chosen slot: it must still hold the same supported block type.
+    // Re-read the chosen slot: it must still hold a supported stack with items left.
     const chosen = inventory.getItem(slot);
     if (chosen === undefined || chosen.amount <= 0) return false;
     const chosenTypeId = chosen.typeId;
     if (!Object.prototype.hasOwnProperty.call(BLOCK_REGISTRY, chosenTypeId)) return false;
-    const plan = makePlacementPlan(chosenTypeId, facing);
-    if (plan === undefined) return false;
+
+    // Recompute the plan from the live item type (the stack may have changed during the
+    // draw) and revalidate it against the same cached environment.
+    const plan = makePlacementPlan(chosenTypeId, facing, context);
+    if (!isValidSpec(plan, true)) return false;
+    if (plan.replaceWater === true) {
+      if (!waterSource) return false;
+    } else if (!target.isAir) {
+      return false;
+    }
+    if (plan.above !== undefined) {
+      if (!isAirSample(sampleAt(0, 1, 0))) return false;
+      if (hasCollision(aboveLocation)) return false;
+    }
 
     let placed = false;
     try {
@@ -299,11 +552,12 @@ export class PlacerController {
       consumed = false;
     }
     if (!consumed) {
-      // The world changed but the source stack did not. Roll back the placed block so that
-      // failure never creates a free copy. The item remains in its slot.
+      // The world changed but the source stack did not. Roll back everything this
+      // placement wrote (base, water restoration and optional upper half) so failure never
+      // creates a free copy. The item remains in its slot with all of its data.
       let rolledBack = false;
       try {
-        rolledBack = this.world.removeBlockIfMatches(dimensionId, targetLocation, plan);
+        rolledBack = this.world.removeBlockIfMatches(dimensionId, targetLocation, plan, target);
       } catch (error) {
         this.log.error(`Placer rollback threw: ${describeError(error)}`, error);
       }

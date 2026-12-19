@@ -7,12 +7,13 @@ import type {
   SlotStack,
   WorldBlock,
 } from "../src/controller.js";
-import { PlacerController } from "../src/controller.js";
+import { PlacerController, isWaterSourceBlock } from "../src/controller.js";
 import { locationKey, type Facing, type Vec3 } from "../src/directions.js";
 import {
   PLACER_BLOCK_ID,
   PLACER_INVENTORY_SIZE,
   type BlockPlan,
+  type BlockStateValue,
 } from "../src/registry.js";
 
 export const OVERWORLD = "minecraft:overworld";
@@ -102,7 +103,7 @@ export class FakeClock implements GameClock {
 }
 
 export interface StoredBlock extends WorldBlock {
-  readonly states?: Readonly<Record<string, string>>;
+  readonly states?: Readonly<Record<string, BlockStateValue>>;
 }
 
 export interface PlacementRecord {
@@ -128,6 +129,7 @@ export class FakeWorld implements PlacerWorld {
   placeReturnsFalse = false;
   rollbackReturnsFalse = false;
   rollbackThrows = false;
+  abovePlaceReturnsFalse = false;
   successSoundThrows = false;
   failureSoundThrows = false;
   rolledBack = 0;
@@ -162,11 +164,13 @@ export class FakeWorld implements PlacerWorld {
     cell: Vec3 = SOURCE,
     facing: string | number = "north",
     inventory: PlacerInventory | undefined = this.defaultInventory,
+    horizontal: string | number = "north",
   ): StoredBlock {
     const block: StoredBlock = {
       typeId: PLACER_BLOCK_ID,
       isAir: false,
       facing,
+      horizontal,
       inventory,
     };
     this.setBlock(dimensionId, cell, block);
@@ -196,31 +200,114 @@ export class FakeWorld implements PlacerWorld {
     this.placeCalls.push({ dimensionId, cell: { ...cell }, plan });
     if (this.throwOnPlace) throw new Error("simulated placeBlock throw");
     if (this.placeReturnsFalse) return false;
-    const existing = this.blocks.get(FakeWorld.key(dimensionId, cell));
-    if (existing !== undefined && !existing.isAir) return false;
-    this.blocks.set(FakeWorld.key(dimensionId, cell), {
-      typeId: plan.typeId,
+    const key = FakeWorld.key(dimensionId, cell);
+    const existing = this.blocks.get(key);
+    if (plan.replaceWater === true) {
+      if (existing === undefined || existing.isAir || !isWaterSourceBlock(existing)) return false;
+    } else if (existing !== undefined && !existing.isAir) {
+      return false;
+    }
+
+    let aboveKey: string | undefined;
+    if (plan.above !== undefined) {
+      if (plan.above.replaceWater === true || plan.above.above !== undefined) return false;
+      const aboveCell: Vec3 = { x: cell.x, y: cell.y + 1, z: cell.z };
+      aboveKey = FakeWorld.key(dimensionId, aboveCell);
+      const aboveExisting = this.blocks.get(aboveKey);
+      if (aboveExisting !== undefined && !aboveExisting.isAir) return false;
+    }
+
+    const blockFromSpec = (spec: BlockPlan): StoredBlock => ({
+      typeId: spec.typeId,
       isAir: false,
-      states: plan.states === undefined ? undefined : { ...plan.states },
+      states: spec.states === undefined ? undefined : { ...spec.states },
+      waterlogged:
+        spec.waterlogged !== undefined
+          ? spec.waterlogged
+          : spec.replaceWater === true
+            ? true
+            : undefined,
     });
+
+    if (plan.above !== undefined && this.abovePlaceReturnsFalse) return false;
+    // Both halves are committed together; the fake never leaves a partial upper half.
+    this.blocks.set(key, blockFromSpec(plan));
+    if (plan.above !== undefined && aboveKey !== undefined) {
+      this.blocks.set(aboveKey, blockFromSpec(plan.above));
+    }
     return true;
   }
 
-  removeBlockIfMatches(dimensionId: string, cell: Vec3, plan: BlockPlan): boolean {
+  removeBlockIfMatches(
+    dimensionId: string,
+    cell: Vec3,
+    plan: BlockPlan,
+    original?: WorldBlock,
+  ): boolean {
     this.removeCalls.push({ dimensionId, cell: { ...cell }, plan });
     if (this.rollbackThrows) throw new Error("simulated rollback throw");
     if (this.rollbackReturnsFalse) return false;
     const key = FakeWorld.key(dimensionId, cell);
     const existing = this.blocks.get(key);
-    if (existing === undefined || existing.isAir || existing.typeId !== plan.typeId) return false;
-    if (plan.states !== undefined) {
-      for (const [state, value] of Object.entries(plan.states)) {
-        if (existing.states?.[state] !== value) return false;
+    const specMatches = (block: StoredBlock | undefined, spec: BlockPlan): boolean => {
+      if (block === undefined || block.isAir || block.typeId !== spec.typeId) return false;
+      if (spec.states !== undefined) {
+        for (const [state, value] of Object.entries(spec.states)) {
+          if (block.states?.[state] !== value) return false;
+        }
       }
+      const expectedWaterlogged =
+        spec.waterlogged !== undefined
+          ? spec.waterlogged
+          : spec.replaceWater === true
+            ? true
+            : undefined;
+      if (expectedWaterlogged !== undefined && block.waterlogged !== expectedWaterlogged) {
+        return false;
+      }
+      return true;
+    };
+
+    const aboveKey =
+      plan.above === undefined
+        ? undefined
+        : FakeWorld.key(dimensionId, { x: cell.x, y: cell.y + 1, z: cell.z });
+    const baseMatches = specMatches(existing, plan);
+    const aboveMatches =
+      plan.above === undefined ||
+      (aboveKey !== undefined && specMatches(this.blocks.get(aboveKey), plan.above));
+    if (!baseMatches && !(plan.above !== undefined && aboveMatches)) return false;
+
+    if (plan.above !== undefined && aboveMatches && aboveKey !== undefined) {
+      this.blocks.delete(aboveKey);
     }
-    this.blocks.delete(key);
-    this.rolledBack++;
-    return true;
+
+    if (baseMatches) {
+      if (plan.replaceWater === true) {
+        const restored: StoredBlock =
+          original !== undefined && isWaterSourceBlock(original)
+            ? {
+                typeId: original.typeId,
+                isAir: false,
+                states: original.states === undefined ? undefined : { ...original.states },
+              }
+            : {
+                typeId: "minecraft:water",
+                isAir: false,
+                states: { liquid_depth: 0 },
+              };
+        this.blocks.set(key, restored);
+      } else if (original !== undefined && original.isAir) {
+        this.blocks.set(key, { ...original });
+      } else {
+        this.blocks.delete(key);
+      }
+    } else {
+      return false;
+    }
+    const complete = baseMatches && aboveMatches;
+    if (complete) this.rolledBack++;
+    return complete;
   }
 
   playSuccess(dimensionId: string, cell: Vec3, facing: Facing, typeId: string): void {
@@ -275,7 +362,8 @@ export class FakeInventory implements PlacerInventory {
     const stack = this.slots[slot];
     if (stack === undefined || stack.typeId !== expectedTypeId || stack.amount < 1) return false;
     if (stack.amount === 1) this.slots[slot] = undefined;
-    else this.slots[slot] = { typeId: stack.typeId, amount: stack.amount - 1 };
+    // Spread the original stack so opaque special data survives decrementing.
+    else this.slots[slot] = { ...stack, amount: stack.amount - 1 };
     return true;
   }
 }
@@ -304,6 +392,7 @@ export interface HarnessOptions {
   readonly inventory?: FakeInventory;
   readonly dimensionId?: string;
   readonly sourceLocation?: Vec3;
+  readonly horizontal?: string | number;
 }
 
 export interface Harness {
@@ -325,7 +414,13 @@ export function makeHarness(options: HarnessOptions = {}): Harness {
   const dimensionId = options.dimensionId ?? OVERWORLD;
   const source = options.sourceLocation ?? SOURCE;
   const facing = options.facing ?? "north";
-  const placerBlock = world.placePlacer(dimensionId, source, facing, inventory);
+  const placerBlock = world.placePlacer(
+    dimensionId,
+    source,
+    facing,
+    inventory,
+    options.horizontal ?? "north",
+  );
   const controller = new PlacerController(clock, world, {
     rng: options.rng,
     log: logs,

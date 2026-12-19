@@ -33,8 +33,8 @@ const ID = "mineblyat:placer";
 const CUSTOM_COMPONENT = "mineblyat:placer_logic";
 const FACING = "minecraft:facing_direction";
 const FACES = ["north", "south", "east", "west", "up", "down"];
-const ADDON_VERSION = "1.1.0";
-const PACK_VERSION = [1, 1, 0];
+const ADDON_VERSION = "1.2.1";
+const PACK_VERSION = [1, 2, 1];
 const ROTATIONS = {
   north: [0, 0, 0],
   south: [0, 180, 0],
@@ -238,7 +238,7 @@ check("方块格式版本、目标版本与六向 trait 位置正确", () => {
   block = document["minecraft:block"];
   assert.equal(block.description.identifier, ID);
   assert.deepEqual(block.description.menu_category, { category: "items" }, "block menu_category.category must be items");
-  assert.equal(block.description.states, undefined, "legacy description.states must not be used");
+  assert.deepEqual(block.description.states["mineblyat:horizontal"], ["north", "south", "west", "east"]);
   const trait = block.description.traits["minecraft:placement_direction"];
   assert.ok(trait, "placement_direction must be under description.traits");
   assert.deepEqual(trait.enabled_states, [FACING]);
@@ -256,7 +256,11 @@ check("原生容器、红石消费者、定时器与自定义组件声明一致"
   assert.deepEqual(components["minecraft:tick"], { interval_range: [8, 8], looping: true });
   assert.ok(Object.hasOwn(components, CUSTOM_COMPONENT), "script component registration name missing");
   assert.equal(components["minecraft:sound"].sound, "stone");
-  assert.equal(components["minecraft:destructible_by_mining"].seconds_to_destroy, 3.5);
+  const mining = components["minecraft:destructible_by_mining"];
+  assert.ok(Math.abs(mining.seconds_to_destroy * 1.5 - 17.5) < 0.0001);
+  assert.equal(mining.item_specific_speeds[0].destroy_speed, 3.5);
+  assert.ok(mining.item_specific_speeds[0].item.tags.includes("minecraft:is_pickaxe"));
+  assert.ok(components["minecraft:tags"].includes("minecraft:is_pickaxe_item_destructible"));
   assert.equal(components["minecraft:loot"], "loot_tables/blocks/placer.json");
 });
 
@@ -330,28 +334,63 @@ check("物品、合成配方、掉落表与中英文文本相互匹配", () => {
   const shortItemPath = Array.isArray(itemTexture) ? itemTexture[0] : itemTexture;
   assert.ok(archiveNames.includes(`${RP}/${shortItemPath}.png`), "item icon texture not packed");
 
-  const recipe = jsonDist(`${BP}/recipes/placer.json`)["minecraft:recipe_shaped"];
+  const recipeDocument = jsonDist(`${BP}/recipes/placer.json`);
+  const recipeText = readDist(`${BP}/recipes/placer.json`);
+  assert.deepEqual(
+    recipeDocument,
+    json(join(PACKS, BP, "recipes", "placer.json")),
+    "built recipe differs from the editable pack",
+  );
+  assert.deepEqual(
+    Object.keys(recipeDocument).sort(),
+    ["format_version", "minecraft:recipe_shaped"],
+    "recipe file must contain only the shaped placer recipe",
+  );
+  assert.ok(!recipeText.includes("RDR"), "legacy RDR recipe pattern must not be present");
+  assert.ok(!recipeText.toLowerCase().includes("dispenser"), "legacy dispenser ingredient or unlock must not be present");
+  const recipe = recipeDocument["minecraft:recipe_shaped"];
   assert.equal(recipe.description.identifier, ID);
   assert.deepEqual(recipe.tags, ["crafting_table"]);
-  assert.deepEqual(recipe.pattern, ["CCC", "RDR", "CCC"], "recipe pattern must be three copper top/bottom rows and redstone-dispenser-redstone middle row");
+  assert.deepEqual(recipe.pattern, ["CCC", "RQR", "CCC"], "recipe must have copper on the top and bottom, with redstone-quartz-redstone in the middle");
+  assert.deepEqual(
+    Object.keys(recipe).sort(),
+    ["description", "key", "pattern", "result", "tags", "unlock"],
+    "shaped recipe must contain only the expected fields",
+  );
   assert.deepEqual(
     recipe.key,
     {
       C: { item: "minecraft:copper_ingot" },
       R: { item: "minecraft:redstone" },
-      D: { item: "minecraft:dispenser" },
+      Q: { item: "minecraft:quartz" },
     },
-    "recipe key must contain only copper ingots, redstone and a dispenser",
+    "recipe key must contain only copper ingots, redstone and nether quartz",
   );
-  assert.equal(recipe.pattern.length, 3);
-  assert.ok(recipe.pattern.every((row) => row.length === 3));
+  assert.deepEqual(Object.keys(recipe.key).sort(), ["C", "Q", "R"], "recipe key must not contain the legacy dispenser symbol");
+  const expectedSlots = [
+    ["minecraft:copper_ingot", "minecraft:copper_ingot", "minecraft:copper_ingot"],
+    ["minecraft:redstone", "minecraft:quartz", "minecraft:redstone"],
+    ["minecraft:copper_ingot", "minecraft:copper_ingot", "minecraft:copper_ingot"],
+  ];
+  assert.equal(recipe.pattern.length, expectedSlots.length, "recipe must have exactly three rows");
+  for (let row = 0; row < expectedSlots.length; row += 1) {
+    assert.equal(recipe.pattern[row].length, expectedSlots[row].length, `recipe row ${row + 1} must have exactly three slots`);
+    for (let column = 0; column < expectedSlots[row].length; column += 1) {
+      const symbol = recipe.pattern[row][column];
+      assert.equal(
+        recipe.key[symbol]?.item,
+        expectedSlots[row][column],
+        `recipe ingredient at row ${row + 1}, column ${column + 1}`,
+      );
+    }
+  }
   const usedSymbols = [...new Set(recipe.pattern.join("").split(""))].sort();
   assert.deepEqual(usedSymbols, Object.keys(recipe.key).sort());
   for (const ingredient of Object.values(recipe.key)) {
+    assert.deepEqual(Object.keys(ingredient), ["item"], "unexpected recipe ingredient shape");
     assert.match(ingredient.item, /^(minecraft|mineblyat):[a-z0-9_]+$/);
   }
-  assert.equal(recipe.result.item, ID);
-  assert.equal(recipe.result.count, 1);
+  assert.deepEqual(recipe.result, { item: ID, count: 1 }, "recipe result must be exactly one placer");
   assert.ok(Array.isArray(recipe.unlock) && recipe.unlock.length > 0, "recipe unlock data missing");
   const ingredientItems = new Set(Object.values(recipe.key).map((ingredient) => ingredient.item));
   const unlockItems = recipe.unlock.map((unlock) => {
@@ -362,13 +401,16 @@ check("物品、合成配方、掉落表与中英文文本相互匹配", () => {
   });
   assert.deepEqual(
     recipe.unlock,
-    [{ item: "minecraft:copper_ingot" }, { item: "minecraft:redstone" }, { item: "minecraft:dispenser" }],
-    "recipe unlock entries must be exactly copper ingots, redstone and a dispenser",
+    [{ item: "minecraft:copper_ingot" }, { item: "minecraft:redstone" }, { item: "minecraft:quartz" }],
+    "recipe unlock entries must be exactly copper ingots, redstone and nether quartz",
   );
   assert.deepEqual(new Set(unlockItems), ingredientItems, "every recipe ingredient must be represented in unlock");
 
   const loot = jsonDist(`${BP}/loot_tables/blocks/placer.json`);
   assert.equal(loot.pools[0].rolls, 1);
+  assert.deepEqual(loot.pools[0].conditions, [{
+    condition: "match_tool", "minecraft:match_tool_filter_all": ["minecraft:is_tool", "minecraft:is_pickaxe"],
+  }]);
   assert.ok(loot.pools[0].entries.some((entry) => entry.type === "item" && entry.name === ID));
 
   const bpEn = readDist(`${BP}/texts/en_US.lang`);
@@ -425,7 +467,7 @@ check("打包脚本包含已实现的注册、朝向适配、调度与漏斗桥�
   const moduleOrder = JSON.parse(orderMatch[1]);
   assert.deepEqual(
     moduleOrder,
-    ["directions.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"],
+    ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"],
     "build.mjs must bundle hopper.js before main.js",
   );
   const owners = new Map();
