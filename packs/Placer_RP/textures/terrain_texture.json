@@ -21,6 +21,24 @@
     },
     "placer_bottom": {
       "textures": "textures/blocks/placer_bottom"
+    },
+    "destroyer_front": {
+      "textures": "textures/blocks/destroyer_front"
+    },
+    "destroyer_back": {
+      "textures": "textures/blocks/destroyer_back"
+    },
+    "destroyer_left": {
+      "textures": "textures/blocks/destroyer_left"
+    },
+    "destroyer_right": {
+      "textures": "textures/blocks/destroyer_right"
+    },
+    "destroyer_top": {
+      "textures": "textures/blocks/destroyer_top"
+    },
+    "destroyer_bottom": {
+      "textures": "textures/blocks/destroyer_bottom"
     }
   }
 }

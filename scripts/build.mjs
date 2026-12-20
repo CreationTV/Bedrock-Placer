@@ -117,7 +117,7 @@ run(process.execPath, [tsc, "-p", join(root, "tsconfig.json"), "--outDir", compi
 // ---------------------------------------------------------------------------
 // 2. Bundle generated ESM files
 // ---------------------------------------------------------------------------
-const moduleOrder = ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"];
+const moduleOrder = ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "destroyer.js", "main.js"];
 const externalImports = [];
 const bodies = [];
 
@@ -215,6 +215,9 @@ if (typeof expectedEntry !== "string" || !expectedEntry.startsWith("scripts/")) 
 const bundleDestination = join(bpDir, ...expectedEntry.split("/"));
 mkdirSync(dirname(bundleDestination), { recursive: true });
 writeFileSync(bundleDestination, bundle, "utf8");
+// Check the combined module: TypeScript transpilation alone misses duplicate
+// declarations from different source files after the imports are removed.
+run(process.execPath, ["--check", bundleDestination]);
 if (expectedEntry !== `scripts/${BUNDLE_NAME}`) {
   fail(`BP manifest entry ${expectedEntry} disagrees with build output scripts/${BUNDLE_NAME}`);
 }

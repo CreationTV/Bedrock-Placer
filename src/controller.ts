@@ -1,5 +1,5 @@
 /**
- * Runtime-independent state machine for the Placer block.
+ * Redstone scheduling for both machines and the Placer's placement logic.
  *
  * The controller receives redstone edge notifications, schedules one delayed attempt per
  * rising edge through an injected clock, and mutates the world only through an injected
@@ -103,7 +103,7 @@ export interface RedstoneUpdate {
   readonly location: Vec3;
   readonly previousPowerLevel: number;
   readonly powerLevel: number;
-  readonly facing?: string | number;
+  readonly facing?: string | number | boolean;
 }
 
 export interface BlockChange {
@@ -142,7 +142,7 @@ const AIR_TYPE_IDS: ReadonlySet<string> = new Set([
   "minecraft:void_air",
 ]);
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
 }
@@ -295,17 +295,18 @@ function createPlacementContext(
   return { context, sampleAt };
 }
 
-export class PlacerController {
+/** One queue per machine type. Both use the same timing and cancellation rules. */
+export abstract class RedstoneController {
   private readonly pending = new Map<string, PendingAttempt>();
   private readonly delayTicks: number;
-  private readonly rng: () => number;
-  private readonly log: PlacerLogger;
+  protected readonly rng: () => number;
+  protected readonly log: PlacerLogger;
   private nextToken = 1;
   private stopped = false;
 
-  constructor(
+  protected constructor(
     private readonly clock: GameClock,
-    private readonly world: PlacerWorld,
+    private readonly machine: string,
     options: ControllerOptions = {},
   ) {
     this.delayTicks = options.delayTicks ?? PLACER_DELAY_TICKS;
@@ -351,11 +352,11 @@ export class PlacerController {
       }
     } catch (error) {
       if (this.pending.get(key) === pending) this.pending.delete(key);
-      this.log.error(`Placer could not schedule an attempt: ${describeError(error)}`, error);
+      this.log.error(`${this.machine} could not schedule an attempt: ${describeError(error)}`, error);
     }
   }
 
-  /** Breaking or replacing the placer invalidates any waiting attempt for that position. */
+  /** Breaking or replacing a machine invalidates any waiting attempt for that position. */
   onBreak(event: BlockChange): void {
     if (this.stopped) return;
     this.cancel(this.makeKey(event.dimensionId, event.location));
@@ -363,7 +364,7 @@ export class PlacerController {
 
   onPlace(event: BlockChange): void {
     if (this.stopped) return;
-    // A newly placed placer at this position starts clean even if an older block left state.
+    // A newly placed machine at this position starts clean even if an older block left state.
     this.cancel(this.makeKey(event.dimensionId, event.location));
   }
 
@@ -391,7 +392,7 @@ export class PlacerController {
     try {
       this.clock.clearRun(runId);
     } catch (error) {
-      this.log.warn(`Placer could not clear a scheduled run: ${describeError(error)}`);
+      this.log.warn(`${this.machine} could not clear a scheduled run: ${describeError(error)}`);
     }
   }
 
@@ -401,7 +402,18 @@ export class PlacerController {
     this.pending.delete(key);
     if (this.stopped) return;
 
-    const { dimensionId, location, facing } = pending;
+    this.onPulse(pending.dimensionId, pending.location, pending.facing);
+  }
+
+  protected abstract onPulse(dimensionId: string, location: Vec3, facing: Facing): void;
+}
+
+export class PlacerController extends RedstoneController {
+  constructor(clock: GameClock, private readonly world: PlacerWorld, options: ControllerOptions = {}) {
+    super(clock, "Placer", options);
+  }
+
+  protected override onPulse(dimensionId: string, location: Vec3, facing: Facing): void {
     let block: WorldBlock | undefined;
     try {
       block = this.world.getBlock(dimensionId, location);

@@ -4,6 +4,9 @@
   "texture_data": {
     "placer_icon": {
       "textures": "textures/items/placer_icon"
+    },
+    "destroyer_icon": {
+      "textures": "textures/items/destroyer_icon"
     }
   }
 }

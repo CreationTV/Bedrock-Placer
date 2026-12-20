@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Read-only release verification for the Placer add-on.
+ * Read-only release verification for the Placer + Destroyer add-on.
  *
  * Checks the editable packs, the built output directory (dist/ by default, or a
  * fresh dist-check-<digits>/ selected with PLACER_OUT) and the packed .mcaddon
@@ -30,11 +30,12 @@ const ARCHIVE = join(DIST, "Placer.mcaddon");
 const BP = "Placer_BP";
 const RP = "Placer_RP";
 const ID = "mineblyat:placer";
+const DESTROYER_ID = "mineblyat:destroyer";
 const CUSTOM_COMPONENT = "mineblyat:placer_logic";
 const FACING = "minecraft:facing_direction";
 const FACES = ["north", "south", "east", "west", "up", "down"];
-const ADDON_VERSION = "1.2.1";
-const PACK_VERSION = [1, 2, 1];
+const ADDON_VERSION = "1.3.0";
+const PACK_VERSION = [1, 3, 0];
 const ROTATIONS = {
   north: [0, 0, 0],
   south: [0, 180, 0],
@@ -43,7 +44,14 @@ const ROTATIONS = {
   down: [-90, 0, 0],
   up: [90, 0, 0],
 };
-
+const DESTROYER_FACE_TEXTURES = {
+  north: "destroyer_front",
+  south: "destroyer_back",
+  west: "destroyer_left",
+  east: "destroyer_right",
+  up: "destroyer_top",
+  down: "destroyer_bottom",
+};
 const results = [];
 
 function check(name, fn) {
@@ -122,6 +130,8 @@ check("交付目录与可复现构建/测试入口齐全", () => {
     "scripts/run-tests.mjs",
     "scripts/verify.mjs",
     "src/main.ts",
+    "src/destroyer.ts",
+    "tests/destroyer.test.ts",
     "src/placementSounds.ts",
     "src/controller.ts",
     "src/registry.ts",
@@ -182,6 +192,9 @@ check("归档内每个文件逐字节等于输出目录文件", () => {
   for (const name of archiveNames) {
     const onDisk = readFileSync(join(DIST, ...name.split("/")));
     assert.equal(Buffer.compare(Buffer.from(archiveEntries[name]), onDisk), 0, `archive differs: ${name}`);
+    if (name !== `${BP}/scripts/placer.js`) {
+      assert.ok(onDisk.equals(readFileSync(join(PACKS, name))), `stale resource: ${name}`);
+    }
   }
 });
 
@@ -226,9 +239,18 @@ check("两个 manifest 的版本、UUID、模块与依赖正确", () => {
   );
 });
 
+check("资源包在根级声明 PBR 能力且行为包没有 capabilities", () => {
+  const bp = json(join(PACKS, BP, "manifest.json"));
+  const rp = json(join(PACKS, RP, "manifest.json"));
+  assert.ok(Object.hasOwn(rp, "capabilities"), "RP manifest must declare capabilities at its root");
+  assert.deepEqual(rp.capabilities, ["pbr"], "RP root capabilities must be exactly ['pbr']");
+  assert.equal(rp.metadata?.capabilities, undefined, "RP capabilities must be at the root, not inside metadata");
+  assert.ok(!Object.hasOwn(bp, "capabilities"), "BP manifest must not declare capabilities");
+});
+
 check("所有 JSON 可解析且 JSON 文件已打包", () => {
   const jsonFiles = diskNames.filter((name) => name.endsWith(".json"));
-  assert.equal(jsonFiles.length, 9);
+  assert.equal(jsonFiles.length, 14);
   for (const name of jsonFiles) jsonDist(name);
 });
 
@@ -313,6 +335,83 @@ check("几何体标识、材质面和地形图集一一对应", () => {
     const texture = terrain.texture_data[instances[face].texture].textures;
     const shortPath = Array.isArray(texture) ? texture[0] : texture;
     assert.ok(archiveNames.includes(`${RP}/${shortPath}.png`), `texture file not packed: ${shortPath}`);
+  }
+});
+
+check("Destroyer 方块复用共享包结构并声明自己的几何体、贴图与掉落", () => {
+  const document = jsonDist(`${BP}/blocks/destroyer.json`);
+  assert.equal(document.format_version, "1.26.50");
+  const db = document["minecraft:block"];
+  // The machines may differ in ID, loot path and artwork. Everything else,
+  // including all placement and redstone permutations, must match exactly.
+  assert.deepEqual(db.description, { ...block.description, identifier: DESTROYER_ID });
+  assert.deepEqual(db.permutations, block.permutations);
+  const dc = db.components;
+  assert.deepEqual(dc, {
+    ...components,
+    "minecraft:loot": "loot_tables/blocks/destroyer.json",
+    "minecraft:geometry": { identifier: "geometry.mineblyat_destroyer" },
+    "minecraft:material_instances": dc["minecraft:material_instances"],
+  });
+
+  const destroyerGeometryPath = `${RP}/models/entity/destroyer.geo.json`;
+  assert.ok(archiveNames.includes(destroyerGeometryPath), "Destroyer geometry is not packed at models/entity/destroyer.geo.json");
+  const destroyerGeometry = jsonDist(destroyerGeometryPath);
+  assert.equal(destroyerGeometry.format_version, "1.12.0");
+  assert.equal(destroyerGeometry["minecraft:geometry"].length, 1);
+  const geo = destroyerGeometry["minecraft:geometry"][0];
+  assert.equal(geo.description.identifier, "geometry.mineblyat_destroyer");
+  assert.equal(dc["minecraft:geometry"].identifier, geo.description.identifier);
+  assert.notEqual(geo.description.identifier, rpGeometry["minecraft:geometry"][0].description.identifier, "Placer and Destroyer need distinct geometry identifiers");
+  const cube = geo.bones[0].cubes[0];
+  assert.deepEqual(cube.origin, [-8, 0, -8]);
+  assert.deepEqual(cube.size, [16, 16, 16]);
+  const terrain = jsonDist(`${RP}/textures/terrain_texture.json`);
+  assert.equal(terrain.texture_name, "atlas.terrain");
+  const instances = dc["minecraft:material_instances"];
+  assert.ok(instances["*"], "Destroyer wildcard fallback material missing");
+  assert.equal(instances["*"].render_method, "opaque");
+  assert.equal(instances["*"].texture, "destroyer_right", "Destroyer fallback must use its own texture family");
+  for (const material of Object.values(instances)) {
+    assert.ok(material.texture.startsWith("destroyer_"), `Destroyer material reused a foreign texture: ${material.texture}`);
+    assert.ok(Object.hasOwn(terrain.texture_data, material.texture), `terrain short name missing: ${material.texture}`);
+  }
+  const blockTextures = new Set();
+  for (const face of FACES) {
+    assert.ok(instances[face], `Destroyer material for ${face} missing`);
+    assert.equal(instances[face].render_method, "opaque");
+    assert.equal(instances[face].texture, DESTROYER_FACE_TEXTURES[face], `wrong Destroyer texture short-name for ${face}`);
+    blockTextures.add(instances[face].texture);
+    assert.ok(cube.uv[face], `Destroyer geometry UV for ${face} missing`);
+    assert.equal(cube.uv[face].material_instance, face);
+    assert.deepEqual(cube.uv[face].uv, [0, 0]);
+    assert.deepEqual(cube.uv[face].uv_size, [16, 16]);
+    const texture = terrain.texture_data[instances[face].texture].textures;
+    const shortPath = Array.isArray(texture) ? texture[0] : texture;
+    assert.equal(shortPath, `textures/blocks/${DESTROYER_FACE_TEXTURES[face]}`);
+    assert.ok(archiveNames.includes(`${RP}/${shortPath}.png`), `Destroyer texture file not packed: ${shortPath}`);
+  }
+  assert.equal(blockTextures.size, 6, "each Destroyer face must have its own texture short-name");
+});
+
+check("只有一个行为包和一个资源包，Placer 原有定义仍只引用自己的资源", () => {
+  assert.deepEqual(readdirSync(PACKS).sort(), [BP, RP].sort(), "the add-on must still be exactly one BP and one RP");
+  const placerBlockDocument = jsonDist(`${BP}/blocks/placer.json`);
+  const placerBlock = placerBlockDocument["minecraft:block"];
+  assert.equal(placerBlock.description.identifier, ID);
+  assert.equal(placerBlock.components["minecraft:loot"], "loot_tables/blocks/placer.json");
+  for (const material of Object.values(placerBlock.components["minecraft:material_instances"])) {
+    assert.ok(material.texture.startsWith("placer_"), `Placer material was pointed at a foreign texture: ${material.texture}`);
+  }
+  assert.ok(!JSON.stringify(placerBlockDocument).includes("destroyer"), "Placer block definition must not reference Destroyer resources");
+  for (const rel of [
+    `${BP}/blocks/placer.json`,
+    `${BP}/items/placer.json`,
+    `${BP}/recipes/placer.json`,
+    `${BP}/loot_tables/blocks/placer.json`,
+    `${RP}/models/entity/placer.geo.json`,
+  ]) {
+    assert.ok(!readDist(rel).includes("destroyer"), `${rel} was modified for Destroyer and is no longer the original Placer definition`);
   }
 });
 
@@ -438,11 +537,96 @@ check("物品、合成配方、掉落表与中英文文本相互匹配", () => {
   assert.ok(rpEn.includes("pack.name=") && rpEn.includes("pack.description="));
 });
 
-check("9 张原创位图均可解码、尺寸正确且不是空白图", () => {
+check("Destroyer 的物品、配方、掉落表、物品图标与中英文文本相互匹配", () => {
+  const item = jsonDist(`${BP}/items/destroyer.json`);
+  assert.equal(item.format_version, "1.26.50");
+  const definition = item["minecraft:item"];
+  assert.equal(definition.description.identifier, DESTROYER_ID);
+  assert.notEqual(definition.description.identifier, ID);
+  assert.deepEqual(definition.description.menu_category, { category: "items" });
+  assert.equal(definition.components["minecraft:icon"], "destroyer_icon");
+  assert.equal(typeof definition.components["minecraft:icon"], "string");
+  assert.deepEqual(definition.components["minecraft:display_name"], { value: `item.${DESTROYER_ID}.name` });
+  assert.equal(definition.components["minecraft:max_stack_size"], 64);
+  assert.deepEqual(definition.components["minecraft:block_placer"], { block: DESTROYER_ID, replace_block_item: true });
+  const placerItem = jsonDist(`${BP}/items/placer.json`)["minecraft:item"];
+  assert.ok(!JSON.stringify(placerItem).includes("destroyer"), "Placer item must still reference only Placer resources");
+  assert.notEqual(definition.components["minecraft:icon"], placerItem.components["minecraft:icon"]);
+  assert.notEqual(definition.components["minecraft:block_placer"].block, placerItem.components["minecraft:block_placer"].block);
+
+  const itemAtlas = jsonDist(`${RP}/textures/item_texture.json`);
+  assert.equal(itemAtlas.texture_name, "atlas.items");
+  assert.equal(itemAtlas.texture_data.placer_icon.textures, "textures/items/placer_icon");
+  assert.equal(itemAtlas.texture_data.destroyer_icon.textures, "textures/items/destroyer_icon");
+  assert.deepEqual(Object.keys(itemAtlas.texture_data).sort(), ["destroyer_icon", "placer_icon"]);
+  assert.ok(archiveNames.includes(`${RP}/textures/items/destroyer_icon.png`), "Destroyer item icon texture is not packed");
+  assert.ok(archiveNames.includes(`${RP}/textures/items/placer_icon.png`), "original Placer item icon texture is not packed");
+
+  const recipeDocument = jsonDist(`${BP}/recipes/destroyer.json`);
+  const ingredients = {
+    C: { item: "minecraft:copper_ingot" },
+    R: { item: "minecraft:redstone" },
+    P: { item: "minecraft:iron_pickaxe" },
+  };
+  assert.deepEqual(recipeDocument, {
+    format_version: "1.20.10",
+    "minecraft:recipe_shaped": {
+      description: { identifier: DESTROYER_ID },
+      tags: ["crafting_table"],
+      pattern: ["CCC", "RPR", "CCC"],
+      key: ingredients,
+      unlock: Object.values(ingredients),
+      result: { item: DESTROYER_ID, count: 1 },
+    },
+  });
+
+  const loot = jsonDist(`${BP}/loot_tables/blocks/destroyer.json`);
+  assert.equal(loot.pools.length, 1);
+  assert.equal(loot.pools[0].rolls, 1);
+  assert.deepEqual(loot.pools[0].conditions, [{
+    condition: "match_tool", "minecraft:match_tool_filter_all": ["minecraft:is_tool", "minecraft:is_pickaxe"],
+  }]);
+  assert.deepEqual(loot.pools[0].entries, [{ type: "item", name: DESTROYER_ID, weight: 1 }]);
+  assert.ok(!readDist(`${BP}/loot_tables/blocks/destroyer.json`).includes("mineblyat:placer"), "Destroyer loot must not drop Placer");
+  assert.deepEqual(jsonDist(`${BP}/loot_tables/blocks/placer.json`).pools[0].entries[0].name, ID, "Placer loot must stay unchanged");
+
+  for (const pack of [BP, RP]) {
+    for (const lang of ["en_US", "zh_CN"]) {
+      const source = readDist(`${pack}/texts/${lang}.lang`);
+      const entries = new Map(
+        source
+          .split(/\r?\n/)
+          .filter((line) => line.includes("="))
+          .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+      );
+      const expectedName = lang === "zh_CN" ? "破坏器" : "Destroyer";
+      for (const key of [
+        `item.${DESTROYER_ID}`,
+        `item.${DESTROYER_ID}.name`,
+        `tile.${DESTROYER_ID}.name`,
+        `entity.${DESTROYER_ID}.name`,
+      ]) {
+        assert.equal(entries.get(key), expectedName, `${pack} ${lang} ${key}`);
+      }
+      const description = entries.get(`item.${DESTROYER_ID}.description`) ?? "";
+      assert.ok(description.includes(lang === "zh_CN" ? "工具" : "tool"), `${pack} ${lang} missing tool instructions`);
+      const packName = entries.get("pack.name") ?? "";
+      assert.ok(packName.includes(lang === "zh_CN" ? "破坏器" : "Destroyer"), `${pack} ${lang} pack.name must mention Destroyer`);
+      assert.ok(packName.includes(lang === "zh_CN" ? "放置器" : "Placer"), `${pack} ${lang} pack.name must still mention Placer`);
+      const packDescription = entries.get("pack.description") ?? "";
+      assert.ok(packDescription.includes(lang === "zh_CN" ? "破坏器" : "Destroyer"), `${pack} ${lang} pack.description must mention Destroyer`);
+      for (const key of [`item.${ID}`, `item.${ID}.name`, `tile.${ID}.name`, `entity.${ID}.name`]) {
+        assert.equal(entries.get(key), lang === "zh_CN" ? "放置器" : "Placer", `${pack} ${lang} original ${key}`);
+      }
+    }
+  }
+});
+
+check("16 张原创位图均可解码、尺寸正确且不是空白图", () => {
   const images = diskNames.filter((name) => name.endsWith(".png"));
-  assert.equal(images.length, 9);
+  assert.equal(images.length, 16);
   for (const name of images) {
-    const png = PNG.sync.read(readFileSync(join(DIST, ...name.split("/"))));
+    const png = PNG.sync.read(readFileSync(join(DIST, name)));
     let expected;
     if (name.endsWith("/pack_icon.png")) expected = [128, 128];
     else if (name.includes("/textures/blocks/")) expected = [16, 16];
@@ -461,14 +645,19 @@ check("打包脚本包含已实现的注册、朝向适配、调度与漏斗桥�
   const bundle = readDist(`${BP}/scripts/placer.js`);
   assert.match(bundle, /function placementSoundFor\(/);
   assert.doesNotMatch(bundle, /block\.dispenser\.launch/);
+  assert.match(bundle, /["']mineblyat:destroyer["']/, "bundle must actually contain the mineblyat:destroyer identifier");
   const buildSource = read(join(ADDON, "scripts", "build.mjs"));
   const orderMatch = /^const moduleOrder = (\[[^\n]+\]);$/m.exec(buildSource);
   assert.ok(orderMatch, "build.mjs moduleOrder declaration not found");
   const moduleOrder = JSON.parse(orderMatch[1]);
+  const expectedOrder = [
+    "directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js",
+    "placementSounds.js", "destroyer.js", "main.js",
+  ];
   assert.deepEqual(
     moduleOrder,
-    ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "main.js"],
-    "build.mjs must bundle hopper.js before main.js",
+    expectedOrder,
+    "build.mjs moduleOrder must contain all nine modules, with destroyer.js required between placementSounds.js and main.js",
   );
   const owners = new Map();
   for (const compiledName of moduleOrder) {
@@ -513,6 +702,10 @@ check("打包脚本包含已实现的注册、朝向适配、调度与漏斗桥�
     "hopperAcceptsIncoming",
     "onTick",
     "hopperTransfers.tick",
+    "class RedstoneController",
+    "class DestroyerController extends RedstoneController",
+    "generateLootFromBlock",
+    "decideToolWear",
   ]) {
     assert.ok(bundle.includes(token), `bundle missing ${token}`);
   }

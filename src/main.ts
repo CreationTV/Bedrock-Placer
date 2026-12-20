@@ -55,6 +55,17 @@ import {
   type TransferEndpoint,
 } from "./hopper.js";
 import { placementSoundFor } from "./placementSounds.js";
+import {
+  DESTROYER_BLOCK_ID,
+  DestroyerController,
+  canUseToolFor,
+  decideToolWear,
+  type DestroyerBlock,
+  type DestroyerBreakResult,
+  type DestroyerInventory,
+  type DestroyerToolStack,
+  type DestroyerWorld,
+} from "./destroyer.js";
 
 const FACING_STATE = "minecraft:facing_direction";
 const HORIZONTAL_STATE = "mineblyat:horizontal";
@@ -349,12 +360,13 @@ function containerOf(
 
 function runtimeHopperEnvironment(
   dimension: Dimension,
+  machineTypeId: string = PLACER_BLOCK_ID,
 ): HopperTickEnvironment<ItemStack> {
   return {
     getPlacerInventory(location: Vec3): TransferEndpoint<ItemStack> | undefined {
       const block = getLoadedBlock(dimension.id, location);
       if (block === undefined) return undefined;
-      const container = containerOf(block, PLACER_BLOCK_ID);
+      const container = containerOf(block, machineTypeId);
       return container === undefined ? undefined : new RuntimeTransferEndpoint(container);
     },
 
@@ -376,6 +388,134 @@ const hopperTransfers = new HopperTransferService<ItemStack>(
   runtimeStackAdapter,
   (message) => logger.error(message),
 );
+
+// The controller checks the slot and calls these two operations synchronously.
+// Keep the exact native stacks: a second loot roll would change Fortune drops.
+interface NativeDestroyerLootPlan {
+  readonly targetTypeId: string;
+  readonly stacks: readonly ItemStack[];
+}
+
+function nativeToolSummary(stack: ItemStack): DestroyerToolStack {
+  const component = stack.getComponent("minecraft:durability");
+  const enchantments = stack.getComponent("minecraft:enchantable")?.getEnchantments() ?? [];
+  return {
+    typeId: stack.typeId,
+    amount: stack.amount,
+    tags: stack.getTags(),
+    enchantments: enchantments.map(({ type, level }) => ({ id: type.id, level })),
+    durability: component && {
+      damage: component.damage,
+      maxDurability: component.maxDurability,
+      unbreakable: component.unbreakable,
+      damageChance: (level) => component.getDamageChance(level),
+    },
+  };
+}
+
+function nativeDestroyerBlock(block: Block): DestroyerBlock {
+  return {
+    typeId: block.typeId,
+    isAir: block.isAir,
+    isLiquid: block.isLiquid,
+    tags: block.getTags(),
+    facing: rawFacingState(block),
+  };
+}
+
+function destroyerContainer(dimensionId: string, location: Vec3): Container | undefined {
+  const block = getLoadedBlock(dimensionId, location);
+  return block && containerOf(block, DESTROYER_BLOCK_ID);
+}
+
+const destroyerWorld: DestroyerWorld<NativeDestroyerLootPlan> = {
+  getBlock(dimensionId, location) {
+    const block = getLoadedBlock(dimensionId, location);
+    return block && nativeDestroyerBlock(block);
+  },
+
+  getInventory(dimensionId, location): DestroyerInventory | undefined {
+    const container = destroyerContainer(dimensionId, location);
+    if (!container) return undefined;
+    return {
+      size: container.size,
+      getTool(slot) {
+        const stack = container.getItem(slot);
+        if (!stack || stack.amount !== 1 || !stack.hasComponent("minecraft:durability")) return undefined;
+        return nativeToolSummary(stack);
+      },
+    };
+  },
+
+  previewLoot(dimensionId, source, cell, slot, expectedToolTypeId) {
+    const target = getLoadedBlock(dimensionId, cell);
+    const tool = destroyerContainer(dimensionId, source)?.getItem(slot);
+    if (!target || target.isAir || !tool || tool.typeId !== expectedToolTypeId) return undefined;
+    // Undefined means insufficient tool. An empty list is a valid harvest (e.g. leaves).
+    const stacks = world.getLootTableManager().generateLootFromBlock(target, tool);
+    if (stacks === undefined) return undefined;
+    return { targetTypeId: target.typeId, stacks: world.gameRules.doTileDrops ? stacks : [] };
+  },
+
+  executeBreak(dimensionId, source, cell, slot, expectedToolTypeId, plan, rng): DestroyerBreakResult {
+    const target = getLoadedBlock(dimensionId, cell);
+    const container = destroyerContainer(dimensionId, source);
+    const tool = container?.getItem(slot);
+    if (!target || target.typeId !== plan.targetTypeId || !container || container.size !== PLACER_INVENTORY_SIZE ||
+        !tool || tool.typeId !== expectedToolTypeId || tool.amount !== 1) {
+      return { ok: false, reason: "target, machine or tool changed" };
+    }
+    const summary = nativeToolSummary(tool);
+    if (!summary.durability || !canUseToolFor(summary, nativeDestroyerBlock(target))) {
+      return { ok: false, reason: "tool no longer valid" };
+    }
+
+    const wear = decideToolWear(summary, rng);
+    const dimension = target.dimension;
+    const replacement = readWaterlogged(target) ? "minecraft:water" : "minecraft:air";
+    const center = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+    const spawned: Entity[] = [];
+    let slotTouched = false;
+    try {
+      // Stage all reversible operations in this tick before removing the block.
+      // Restoring a permutation could never restore a chest's inventory or a sign's text.
+      for (const stack of plan.stacks) {
+        const entity = dimension.spawnItem(stack, center);
+        spawned.push(entity);
+        if (!entity.isValid) throw new Error("could not spawn loot");
+      }
+      if (wear.kind !== "none") {
+        let updated: ItemStack | undefined;
+        if (wear.kind === "damage") {
+          updated = tool.clone();
+          const durability = updated.getComponent("minecraft:durability");
+          if (!durability) throw new Error("durability missing");
+          durability.damage = wear.damage;
+        }
+        slotTouched = true;
+        container.setItem(slot, updated);
+        const written = container.getItem(slot);
+        if (wear.kind === "break" ? written !== undefined :
+            written?.typeId !== tool.typeId || written.getComponent("minecraft:durability")?.damage !== wear.damage) {
+          throw new Error("tool update failed");
+        }
+      }
+      // Bedrock ejects normal inventory contents here. Do not spawn a second copy.
+      target.setType(replacement);
+      if (target.typeId === plan.targetTypeId) throw new Error("target was not removed");
+      return { ok: true };
+    } catch (error) {
+      let rolledBack = true;
+      if (slotTouched) {
+        try { container.setItem(slot, tool); } catch { rolledBack = false; }
+      }
+      for (const entity of spawned) {
+        try { entity.remove(); } catch { rolledBack = false; }
+      }
+      return { ok: false, reason: String(error), rolledBack };
+    }
+  },
+};
 
 type BlockSpec = Pick<BlockPlan, "typeId" | "states" | "waterlogged" | "replaceWater">;
 
@@ -727,12 +867,24 @@ const gameClock: GameClock = {
 };
 
 let controller: PlacerController | undefined;
+let destroyerController: DestroyerController<NativeDestroyerLootPlan> | undefined;
 
 function getController(): PlacerController {
   if (controller === undefined) {
     controller = new PlacerController(gameClock, runtimeWorld, { log: logger });
   }
   return controller;
+}
+
+function getDestroyerController(): DestroyerController<NativeDestroyerLootPlan> {
+  if (destroyerController === undefined) {
+    destroyerController = new DestroyerController(gameClock, destroyerWorld, { log: logger });
+  }
+  return destroyerController;
+}
+
+function isMachineBlockId(typeId: string): boolean {
+  return typeId === PLACER_BLOCK_ID || typeId === DESTROYER_BLOCK_ID;
 }
 
 function eventFacing(value: string | number | boolean | undefined): string | number | undefined {
@@ -743,11 +895,11 @@ function eventFacing(value: string | number | boolean | undefined): string | num
 const placerComponent: BlockCustomComponent = {
   onTick: (event) => {
     try {
-      if (event.block.typeId !== PLACER_BLOCK_ID) return;
+      if (!isMachineBlockId(event.block.typeId)) return;
       hopperTransfers.tick(
         event.dimension.id,
         event.block.location,
-        runtimeHopperEnvironment(event.dimension),
+        runtimeHopperEnvironment(event.dimension, event.block.typeId),
       );
     } catch (error) {
       logger.error("onTick hopper bridge adapter failed", error);
@@ -791,18 +943,23 @@ const placerComponent: BlockCustomComponent = {
   onRedstoneUpdate: (event) => {
     try {
       if (
-        event.block.typeId !== PLACER_BLOCK_ID ||
+        !isMachineBlockId(event.block.typeId) ||
         normalizeFacing(eventFacing(event.block.permutation.getState(FACING_STATE))) === undefined
       ) {
         return;
       }
-      getController().onRedstoneUpdate({
+      const redstoneEvent = {
         dimensionId: event.dimension.id,
         location: event.block.location,
         previousPowerLevel: event.previousPowerLevel,
         powerLevel: event.powerLevel,
         facing: eventFacing(event.block.permutation.getState(FACING_STATE)),
-      });
+      };
+      if (event.block.typeId === DESTROYER_BLOCK_ID) {
+        getDestroyerController().onRedstoneUpdate(redstoneEvent);
+      } else {
+        getController().onRedstoneUpdate(redstoneEvent);
+      }
     } catch (error) {
       logger.error("onRedstoneUpdate adapter failed", error);
     }
@@ -810,10 +967,14 @@ const placerComponent: BlockCustomComponent = {
 
   onBreak: (event) => {
     try {
-      getController().onBreak({
+      const change = {
         dimensionId: event.dimension.id,
         location: event.block.location,
-      });
+      };
+      // Only the matching machine can hold a pending attempt here; cancelling
+      // both is harmless and keeps the break callback independent of ordering.
+      controller?.onBreak(change);
+      destroyerController?.onBreak(change);
     } catch (error) {
       logger.error("onBreak adapter failed", error);
     }
@@ -821,10 +982,12 @@ const placerComponent: BlockCustomComponent = {
 
   onPlace: (event) => {
     try {
-      getController().onPlace({
+      const change = {
         dimensionId: event.dimension.id,
         location: event.block.location,
-      });
+      };
+      controller?.onPlace(change);
+      destroyerController?.onPlace(change);
     } catch (error) {
       logger.error("onPlace adapter failed", error);
     }
@@ -838,6 +1001,7 @@ interface SilkBreak {
   readonly tick: number;
   readonly dimensionId: string;
   readonly cell: Vec3;
+  readonly blockTypeId: string;
   readonly present: ReadonlySet<string>;
   readonly stored: number;
 }
@@ -849,7 +1013,8 @@ function silkBreakKey(dimension: Dimension, cell: Vec3): string {
 
 function watchSilkBreaks(): void {
   world.beforeEvents.playerBreakBlock.subscribe((event) => {
-    if (event.block.typeId !== PLACER_BLOCK_ID) return;
+    const blockTypeId = event.block.typeId;
+    if (!isMachineBlockId(blockTypeId)) return;
     try {
       const tool = event.itemStack;
       if (!tool || tool.hasTag("minecraft:is_pickaxe") ||
@@ -860,12 +1025,13 @@ function watchSilkBreaks(): void {
       let stored = 0;
       for (let slot = 0; slot < bin.size; slot++) {
         const stack = bin.getItem(slot);
-        if (stack?.typeId === PLACER_BLOCK_ID) stored += stack.amount;
+        if (stack?.typeId === blockTypeId) stored += stack.amount;
       }
       const cell = event.block.location;
       const key = silkBreakKey(event.dimension, event.block.location);
       const snapshot: SilkBreak = {
         tick: system.currentTick, dimensionId: event.dimension.id, cell, stored,
+        blockTypeId,
         present: new Set(event.dimension.getEntitiesAtBlockLocation(cell).map((entity) => entity.id)),
       };
       silkBreaks.set(key, snapshot);
@@ -879,7 +1045,8 @@ function watchSilkBreaks(): void {
   });
 
   world.afterEvents.playerBreakBlock.subscribe((event) => {
-    if (event.brokenBlockPermutation.type.id !== PLACER_BLOCK_ID) return;
+    const brokenTypeId = event.brokenBlockPermutation.type.id;
+    if (!isMachineBlockId(brokenTypeId)) return;
     try {
       const key = silkBreakKey(event.dimension, event.block.location);
       const snapshot = silkBreaks.get(key);
@@ -888,14 +1055,15 @@ function watchSilkBreaks(): void {
       const { x, y, z } = event.block.location;
       const { cell, stored, present, dimensionId, tick } = snapshot;
       if (x !== cell.x || y !== cell.y || z !== cell.z ||
-          event.dimension.id !== dimensionId || system.currentTick !== tick) return;
-      const plain = new ItemStack(PLACER_BLOCK_ID);
+          event.dimension.id !== dimensionId || system.currentTick !== tick ||
+          snapshot.blockTypeId !== brokenTypeId) return;
+      const plain = new ItemStack(snapshot.blockTypeId);
       let total = 0;
       let extra: Entity | undefined;
       for (const entity of event.dimension.getEntitiesAtBlockLocation(cell)) {
         if (entity.typeId !== "minecraft:item" || present.has(entity.id)) continue;
         const stack = entity.getComponent("minecraft:item")?.itemStack;
-        if (stack?.typeId !== PLACER_BLOCK_ID) continue;
+        if (stack?.typeId !== snapshot.blockTypeId) continue;
         total += stack.amount;
         if (stack.amount === 1 && stack.isStackableWith(plain)) extra = entity;
       }

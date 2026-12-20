@@ -5,6 +5,7 @@ import test from "node:test";
 
 const RECIPES_DIR = join(process.cwd(), "packs", "Placer_BP", "recipes");
 const RECIPE_PATH = join(RECIPES_DIR, "placer.json");
+const DESTROYER_RECIPE_PATH = join(RECIPES_DIR, "destroyer.json");
 const RECIPE_ID = "mineblyat:placer";
 
 interface ShapedRecipe {
@@ -59,7 +60,7 @@ test("placer shaped recipe has the exact CCC/RQR/CCC slots, one placer output an
 });
 
 test("legacy dispenser-centered placer recipe is absent from the recipe pack", () => {
-  assert.deepEqual(readdirSync(RECIPES_DIR).sort(), ["placer.json"]);
+  assert.deepEqual(readdirSync(RECIPES_DIR).sort(), ["destroyer.json", "placer.json"]);
   const raw = readFileSync(RECIPE_PATH, "utf8");
   assert.ok(!raw.includes("RDR"), "legacy RDR pattern must not exist");
   assert.ok(!raw.toLowerCase().includes("dispenser"), "legacy dispenser ingredient or unlock must not exist");
@@ -67,4 +68,24 @@ test("legacy dispenser-centered placer recipe is absent from the recipe pack", (
   assert.equal(Object.hasOwn(recipe.key, "D"), false, "legacy D key must not exist");
   assert.equal(Object.hasOwn(recipe.key, "Q"), true, "quartz key Q must exist");
   assert.ok(recipe.unlock.every((entry) => entry.item !== "minecraft:dispenser"));
+});
+
+test("destroyer shaped recipe has the exact CCC/RPR/CCC slots, one destroyer output and matching unlocks", () => {
+  const document = JSON.parse(readFileSync(DESTROYER_RECIPE_PATH, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(document).sort(), ["format_version", "minecraft:recipe_shaped"]);
+  const recipe = document["minecraft:recipe_shaped"] as ShapedRecipe;
+  assert.equal(recipe.description.identifier, "mineblyat:destroyer");
+  assert.deepEqual(recipe.tags, ["crafting_table"]);
+  assert.deepEqual(recipe.pattern, ["CCC", "RPR", "CCC"]);
+  assert.deepEqual(recipe.key, {
+    C: { item: "minecraft:copper_ingot" },
+    R: { item: "minecraft:redstone" },
+    P: { item: "minecraft:iron_pickaxe" },
+  });
+  assert.deepEqual(recipe.result, { item: "mineblyat:destroyer", count: 1 });
+  assert.deepEqual(recipe.unlock, [
+    { item: "minecraft:copper_ingot" },
+    { item: "minecraft:redstone" },
+    { item: "minecraft:iron_pickaxe" },
+  ]);
 });
