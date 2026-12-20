@@ -54,10 +54,11 @@ import {
   type TransferAdapter,
   type TransferEndpoint,
 } from "./hopper.js";
-import { placementSoundFor } from "./placementSounds.js";
+import { breakingSoundFor, placementSoundFor } from "./placementSounds.js";
 import {
   DESTROYER_BLOCK_ID,
   DestroyerController,
+  canPreviewHandLoot,
   canUseToolFor,
   decideToolWear,
   type DestroyerBlock,
@@ -428,6 +429,73 @@ function destroyerContainer(dimensionId: string, location: Vec3): Container | un
   return block && containerOf(block, DESTROYER_BLOCK_ID);
 }
 
+function playDestroyerBreakSound(dimension: Dimension, center: Vec3, typeId: string): void {
+  try {
+    const voice = breakingSoundFor(typeId);
+    if (voice) dimension.playSound(voice.event, center, { volume: voice.volume, pitch: voice.pitch });
+  } catch {
+    // Feedback must never undo a successful harvest.
+  }
+}
+
+// Hand and tool harvests share the same loot, water, sound and rollback rules.
+// Only a tool harvest can modify a slot.
+function commitDestroyerBreak(
+  target: Block,
+  cell: Vec3,
+  container: Container,
+  plan: NativeDestroyerLootPlan,
+  rng: () => number,
+  use?: { slot: number; tool: ItemStack; summary: DestroyerToolStack },
+): DestroyerBreakResult {
+  const wear = use && decideToolWear(use.summary, rng);
+  const dimension = target.dimension;
+  const replacement = readWaterlogged(target) ? "minecraft:water" : "minecraft:air";
+  const center = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
+  const spawned: Entity[] = [];
+  let slotTouched = false;
+  try {
+    // Stage all reversible operations in this tick before removing the block.
+    // Restoring a permutation could never restore a chest's inventory or a sign's text.
+    for (const stack of plan.stacks) {
+      const entity = dimension.spawnItem(stack, center);
+      spawned.push(entity);
+      if (!entity.isValid) throw new Error("could not spawn loot");
+    }
+    if (use && wear && wear.kind !== "none") {
+      const { slot, tool } = use;
+      let updated: ItemStack | undefined;
+      if (wear.kind === "damage") {
+        updated = tool.clone();
+        const durability = updated.getComponent("minecraft:durability");
+        if (!durability) throw new Error("durability missing");
+        durability.damage = wear.damage;
+      }
+      slotTouched = true;
+      container.setItem(slot, updated);
+      const written = container.getItem(slot);
+      if (wear.kind === "break" ? written !== undefined :
+          written?.typeId !== tool.typeId || written.getComponent("minecraft:durability")?.damage !== wear.damage) {
+        throw new Error("tool update failed");
+      }
+    }
+    // Bedrock ejects normal inventory contents here. Do not spawn a second copy.
+    target.setType(replacement);
+    if (target.typeId === plan.targetTypeId) throw new Error("target was not removed");
+    playDestroyerBreakSound(dimension, center, plan.targetTypeId);
+    return { ok: true };
+  } catch (error) {
+    let rolledBack = true;
+    if (slotTouched && use) {
+      try { container.setItem(use.slot, use.tool); } catch { rolledBack = false; }
+    }
+    for (const entity of spawned) {
+      try { entity.remove(); } catch { rolledBack = false; }
+    }
+    return { ok: false, reason: String(error), rolledBack };
+  }
+}
+
 const destroyerWorld: DestroyerWorld<NativeDestroyerLootPlan> = {
   getBlock(dimensionId, location) {
     const block = getLoadedBlock(dimensionId, location);
@@ -457,6 +525,17 @@ const destroyerWorld: DestroyerWorld<NativeDestroyerLootPlan> = {
     return { targetTypeId: target.typeId, stacks: world.gameRules.doTileDrops ? stacks : [] };
   },
 
+  previewHandLoot(dimensionId, source, cell) {
+    const container = destroyerContainer(dimensionId, source);
+    if (!container || container.size !== PLACER_INVENTORY_SIZE) return undefined;
+    const target = getLoadedBlock(dimensionId, cell);
+    if (!target || !canPreviewHandLoot(nativeDestroyerBlock(target))) return undefined;
+    // No tool argument: vanilla alone decides whether bare hands harvest this block.
+    const stacks = world.getLootTableManager().generateLootFromBlock(target);
+    if (stacks === undefined) return undefined;
+    return { targetTypeId: target.typeId, stacks: world.gameRules.doTileDrops ? stacks : [] };
+  },
+
   executeBreak(dimensionId, source, cell, slot, expectedToolTypeId, plan, rng): DestroyerBreakResult {
     const target = getLoadedBlock(dimensionId, cell);
     const container = destroyerContainer(dimensionId, source);
@@ -470,50 +549,21 @@ const destroyerWorld: DestroyerWorld<NativeDestroyerLootPlan> = {
       return { ok: false, reason: "tool no longer valid" };
     }
 
-    const wear = decideToolWear(summary, rng);
-    const dimension = target.dimension;
-    const replacement = readWaterlogged(target) ? "minecraft:water" : "minecraft:air";
-    const center = { x: cell.x + 0.5, y: cell.y + 0.5, z: cell.z + 0.5 };
-    const spawned: Entity[] = [];
-    let slotTouched = false;
-    try {
-      // Stage all reversible operations in this tick before removing the block.
-      // Restoring a permutation could never restore a chest's inventory or a sign's text.
-      for (const stack of plan.stacks) {
-        const entity = dimension.spawnItem(stack, center);
-        spawned.push(entity);
-        if (!entity.isValid) throw new Error("could not spawn loot");
-      }
-      if (wear.kind !== "none") {
-        let updated: ItemStack | undefined;
-        if (wear.kind === "damage") {
-          updated = tool.clone();
-          const durability = updated.getComponent("minecraft:durability");
-          if (!durability) throw new Error("durability missing");
-          durability.damage = wear.damage;
-        }
-        slotTouched = true;
-        container.setItem(slot, updated);
-        const written = container.getItem(slot);
-        if (wear.kind === "break" ? written !== undefined :
-            written?.typeId !== tool.typeId || written.getComponent("minecraft:durability")?.damage !== wear.damage) {
-          throw new Error("tool update failed");
-        }
-      }
-      // Bedrock ejects normal inventory contents here. Do not spawn a second copy.
-      target.setType(replacement);
-      if (target.typeId === plan.targetTypeId) throw new Error("target was not removed");
-      return { ok: true };
-    } catch (error) {
-      let rolledBack = true;
-      if (slotTouched) {
-        try { container.setItem(slot, tool); } catch { rolledBack = false; }
-      }
-      for (const entity of spawned) {
-        try { entity.remove(); } catch { rolledBack = false; }
-      }
-      return { ok: false, reason: String(error), rolledBack };
+    return commitDestroyerBreak(target, cell, container, plan, rng, { slot, tool, summary });
+  },
+
+  executeHandBreak(dimensionId, source, cell, plan, rng): DestroyerBreakResult {
+    const target = getLoadedBlock(dimensionId, cell);
+    const container = destroyerContainer(dimensionId, source);
+    if (!target || target.typeId !== plan.targetTypeId || !container ||
+        container.size !== PLACER_INVENTORY_SIZE) {
+      return { ok: false, reason: "target or machine changed" };
     }
+    if (!canPreviewHandLoot(nativeDestroyerBlock(target))) {
+      return { ok: false, reason: "target is no longer hand-breakable" };
+    }
+
+    return commitDestroyerBreak(target, cell, container, plan, rng);
   },
 };
 

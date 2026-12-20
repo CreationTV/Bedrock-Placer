@@ -83,12 +83,25 @@ export interface DestroyerWorld<TLoot> {
     slot: number,
     expectedToolTypeId: string,
   ): TLoot | undefined;
+  /** Vanilla loot preview with an empty hand; [] is a valid harvest, undefined is not. */
+  previewHandLoot(
+    dimensionId: string,
+    blockLocation: Vec3,
+    targetLocation: Vec3,
+  ): TLoot | undefined;
   executeBreak(
     dimensionId: string,
     blockLocation: Vec3,
     targetLocation: Vec3,
     slot: number,
     expectedToolTypeId: string,
+    lootPlan: TLoot,
+    rng: () => number,
+  ): DestroyerBreakResult;
+  executeHandBreak(
+    dimensionId: string,
+    blockLocation: Vec3,
+    targetLocation: Vec3,
     lootPlan: TLoot,
     rng: () => number,
   ): DestroyerBreakResult;
@@ -223,7 +236,7 @@ const FORBIDDEN_IDS = new Set<string>([
   "command_block", "repeating_command_block", "chain_command_block", "structure_block",
   "structure_void", "jigsaw", "allow", "deny", "border_block", "invisible_bedrock",
   "moving_block", "client_request_placeholder_block", "end_portal", "end_gateway",
-  "end_portal_frame", "nether_portal", "reinforced_deepslate",
+  "end_portal_frame", "nether_portal", "portal", "bubble_column", "reinforced_deepslate",
 ]);
 
 function isForbiddenId(id: string): boolean {
@@ -328,6 +341,16 @@ export function isForbiddenTarget(target: DestroyerBlock): boolean {
   return miningRequirement(target).forbidden;
 }
 
+/**
+ * Whether vanilla's own empty-hand loot check may decide this target. Vanilla
+ * returns undefined for blocks that need a tool, [] for a valid harvest with no
+ * drops (leaves, glass), and ItemStacks for normal drops. Other namespaces and
+ * the existing protected IDs stay untouched.
+ */
+export function canPreviewHandLoot(target: DestroyerBlock): boolean {
+  return target.typeId.startsWith("minecraft:") && !miningRequirement(target).forbidden;
+}
+
 export type DestroyerRedstoneEvent = RedstoneUpdate;
 
 export class DestroyerController<TLoot> extends RedstoneController {
@@ -365,7 +388,7 @@ export class DestroyerController<TLoot> extends RedstoneController {
     }
     if (target === undefined || target.isAir) return false;
     const requirement = miningRequirement(target);
-    if (requirement.forbidden || requirement.kinds.length === 0) return false;
+    if (requirement.forbidden) return false;
 
     for (let slot = 0; slot < DESTROYER_INVENTORY_SIZE; slot++) {
       let tool: DestroyerToolStack | undefined;
@@ -405,6 +428,31 @@ export class DestroyerController<TLoot> extends RedstoneController {
       }
       return true;
     }
-    return false;
+
+    if (!canPreviewHandLoot(target)) return false;
+    let handPlan: TLoot | undefined;
+    try {
+      handPlan = this.world.previewHandLoot(dimensionId, location, targetLocation);
+    } catch (error) {
+      this.log.warn(`Destroyer hand loot preview failed: ${describeError(error)}`);
+      return false;
+    }
+    if (handPlan === undefined) return false;
+
+    let handOutcome: DestroyerBreakResult;
+    try {
+      handOutcome = this.world.executeHandBreak(dimensionId, location, targetLocation, handPlan, this.rng);
+    } catch (error) {
+      this.log.error(`Destroyer hand break transaction threw: ${describeError(error)}`, error);
+      return false;
+    }
+    if (!handOutcome.ok) {
+      this.log.warn(
+        `Destroyer hand break failed: ${handOutcome.reason ?? "unknown"}` +
+        (handOutcome.rolledBack === false ? " (rollback incomplete)" : ""),
+      );
+      return false;
+    }
+    return true;
   }
 }

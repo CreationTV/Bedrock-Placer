@@ -8,6 +8,7 @@ import {
   DESTROYER_DELAY_TICKS,
   DESTROYER_INVENTORY_SIZE,
   DestroyerController,
+  canPreviewHandLoot,
   canUseToolFor,
   classifyTool,
   decideToolWear,
@@ -526,7 +527,7 @@ test("air, liquids and truly unbreakable or technical world blocks stay protecte
     "minecraft:structure_block", "minecraft:structure_void", "minecraft:jigsaw",
     "minecraft:allow", "minecraft:deny", "minecraft:border_block", "minecraft:invisible_bedrock",
     "minecraft:end_portal_frame", "minecraft:end_portal", "minecraft:end_gateway",
-    "minecraft:nether_portal", "minecraft:reinforced_deepslate",
+    "minecraft:nether_portal", "minecraft:portal", "minecraft:bubble_column", "minecraft:reinforced_deepslate",
   ]) {
     assert.equal(isForbiddenTarget(makeBlock(id)), true, id);
     assert.equal(miningRequirement(makeBlock(id)).forbidden, true, id);
@@ -613,10 +614,29 @@ class FakeDestroyerWorld implements DestroyerWorld<Plan> {
     readonly plan: Plan;
     readonly rng: () => number;
   }> = [];
+  readonly handPreviews: Array<{
+    readonly dimensionId: string;
+    readonly blockLocation: Vec3;
+    readonly targetLocation: Vec3;
+  }> = [];
+  readonly handExecutes: Array<{
+    readonly dimensionId: string;
+    readonly blockLocation: Vec3;
+    readonly targetLocation: Vec3;
+    readonly plan: Plan;
+    readonly rng: () => number;
+  }> = [];
   previewResults = new Map<number, Plan | undefined>();
   previewThrowsForSlot: number | undefined;
   executeResult: DestroyerBreakResult = { ok: true };
   executeThrows = false;
+  // Undefined is a meaningful native result, so track explicitly whether a
+  // test overrides the default hand preview with it.
+  handPreviewConfigured = false;
+  handPreviewResult: Plan | undefined;
+  handPreviewThrows = false;
+  handExecuteResult: DestroyerBreakResult = { ok: true };
+  handExecuteThrows = false;
   blockReadThrowsAt: string | undefined;
   inventoryReadThrows = false;
 
@@ -666,6 +686,28 @@ class FakeDestroyerWorld implements DestroyerWorld<Plan> {
     });
     if (this.executeThrows) throw new Error("commit failed unexpectedly");
     return this.executeResult;
+  }
+
+  previewHandLoot(dimensionId: string, blockLocation: Vec3, targetLocation: Vec3): Plan | undefined {
+    this.handPreviews.push({ dimensionId, blockLocation, targetLocation });
+    if (this.handPreviewThrows) throw new Error("hand loot table unavailable");
+    if (this.handPreviewConfigured) return this.handPreviewResult;
+    const target = this.blocks.get(`${dimensionId}|${this.key(targetLocation)}`);
+    return target === undefined
+      ? undefined
+      : { slot: -1, toolTypeId: "", targetTypeId: target.typeId };
+  }
+
+  executeHandBreak(
+    dimensionId: string,
+    blockLocation: Vec3,
+    targetLocation: Vec3,
+    lootPlan: Plan,
+    rng: () => number,
+  ): DestroyerBreakResult {
+    this.handExecutes.push({ dimensionId, blockLocation, targetLocation, plan: lootPlan, rng });
+    if (this.handExecuteThrows) throw new Error("hand commit failed unexpectedly");
+    return this.handExecuteResult;
   }
 }
 
@@ -861,6 +903,143 @@ test("unsuccessful execute stops the attempt and a thrown execute is contained",
   assert.equal(thrown.world.executes.length, 1);
   assert.equal(thrown.log.errors.length, 1);
   assert.match(thrown.log.errors[0] ?? "", /Destroyer break transaction threw: commit failed unexpectedly/);
+  assert.equal(thrown.controller.pendingCount, 0);
+  // A tool transaction was actually attempted, so the hand path must not run.
+  assert.equal(failed.world.handPreviews.length, 0);
+  assert.equal(failed.world.handExecutes.length, 0);
+  assert.equal(thrown.world.handPreviews.length, 0);
+  assert.equal(thrown.world.handExecutes.length, 0);
+});
+
+test("canPreviewHandLoot leaves the decision to vanilla for normal blocks and keeps protected targets closed", () => {
+  for (const typeId of [
+    "minecraft:stone", "minecraft:dirt", "minecraft:oak_leaves", "minecraft:glass", "minecraft:ice",
+    "minecraft:chest", "minecraft:deepslate", "minecraft:future_plant",
+  ]) {
+    assert.equal(canPreviewHandLoot(makeBlock(typeId)), true, typeId);
+  }
+  for (const target of [
+    makeBlock("minecraft:bedrock"),
+    makeBlock("minecraft:barrier"),
+    makeBlock("minecraft:reinforced_deepslate"),
+    makeBlock("minecraft:command_block"),
+    makeBlock("minecraft:structure_void"),
+    makeBlock("minecraft:air", { isAir: true }),
+    makeBlock("minecraft:water", { isLiquid: true }),
+    makeBlock("mineblyat:placer"),
+    makeBlock("mineblyat:destroyer"),
+    makeBlock("another_mod:stone"),
+  ]) {
+    assert.equal(canPreviewHandLoot(target), false, target.typeId);
+  }
+});
+
+test("empty or unsuitable tool slots fall back to the hand without previewing a tool", () => {
+  for (const tools of [
+    [],
+    [undefined, makeTool("minecraft:stick"), AXE],
+  ] as Array<ReadonlyArray<DestroyerToolStack | undefined>>) {
+    const rig = makeRig(tools, { target: makeBlock("minecraft:dirt", { tags: [SHOVEL_DESTRUCTIBLE] }) });
+    rise(rig.controller);
+    rig.clock.advance(4);
+    assert.equal(rig.world.previews.length, 0);
+    assert.equal(rig.world.executes.length, 0);
+    assert.deepEqual(rig.world.handPreviews, [{
+      dimensionId: DIM, blockLocation: SOURCE, targetLocation: TARGET,
+    }]);
+    assert.equal(rig.world.handExecutes.length, 1);
+    assert.deepEqual(rig.world.handExecutes[0]?.plan, {
+      slot: -1, toolTypeId: "", targetTypeId: "minecraft:dirt",
+    });
+    assert.deepEqual(rig.world.handExecutes[0]?.targetLocation, TARGET);
+    assert.equal(rig.world.handExecutes[0]?.rng, rig.rng);
+    assert.deepEqual(rig.log.warns, []);
+    assert.deepEqual(rig.log.errors, []);
+    assert.equal(rig.controller.pendingCount, 0);
+  }
+});
+
+test("an undefined tool preview is refused by vanilla but a valid empty-hand plan, including glass, executes", () => {
+  const stone = makeRig([PICKAXE], { target: makeBlock("minecraft:stone_button", { tags: [PICKAXE_DESTRUCTIBLE] }) });
+  stone.world.previewResults.set(0, undefined);
+  stone.world.handPreviewConfigured = true;
+  stone.world.handPreviewResult = { slot: -1, toolTypeId: "", targetTypeId: "minecraft:stone_button" };
+  rise(stone.controller);
+  stone.clock.advance(4);
+  assert.deepEqual(stone.world.previews.map((call) => call.slot), [0]);
+  assert.equal(stone.world.executes.length, 0);
+  assert.equal(stone.world.handPreviews.length, 1);
+  assert.equal(stone.world.handExecutes.length, 1);
+  assert.deepEqual(stone.log.warns, []);
+  assert.deepEqual(stone.log.errors, []);
+
+  const glass = makeRig([], { target: makeBlock("minecraft:glass") });
+  rise(glass.controller);
+  glass.clock.advance(4);
+  assert.equal(glass.world.previews.length, 0);
+  assert.equal(glass.world.handPreviews.length, 1);
+  assert.equal(glass.world.handExecutes.length, 1);
+  assert.deepEqual(glass.world.handExecutes[0]?.plan, {
+    slot: -1, toolTypeId: "", targetTypeId: "minecraft:glass",
+  });
+});
+
+test("an undefined hand preview refuses the harvest silently without falling back to tools", () => {
+  const rig = makeRig([PICKAXE]);
+  rig.world.previewResults.set(0, undefined);
+  rig.world.handPreviewConfigured = true;
+  rig.world.handPreviewResult = undefined;
+  rise(rig.controller);
+  rig.clock.advance(4);
+  assert.deepEqual(rig.world.previews.map((call) => call.slot), [0]);
+  assert.equal(rig.world.handPreviews.length, 1);
+  assert.equal(rig.world.handExecutes.length, 0);
+  assert.deepEqual(rig.log.warns, []);
+  assert.deepEqual(rig.log.errors, []);
+  assert.equal(rig.controller.pendingCount, 0);
+
+  const custom = makeRig([], { target: makeBlock("another_mod:stone") });
+  rise(custom.controller);
+  custom.clock.advance(4);
+  assert.equal(custom.world.previews.length, 0);
+  assert.equal(custom.world.handPreviews.length, 0);
+  assert.equal(custom.world.handExecutes.length, 0);
+});
+
+test("hand preview failures are logged and a failed or thrown hand transaction is contained", () => {
+  const previewThrows = makeRig([]);
+  previewThrows.world.handPreviewThrows = true;
+  rise(previewThrows.controller);
+  previewThrows.clock.advance(4);
+  assert.equal(previewThrows.world.handPreviews.length, 1);
+  assert.equal(previewThrows.world.handExecutes.length, 0);
+  assert.equal(previewThrows.log.warns.length, 1);
+  assert.match(previewThrows.log.warns[0] ?? "", /Destroyer hand loot preview failed: hand loot table unavailable/);
+  assert.deepEqual(previewThrows.log.errors, []);
+
+  const failed = makeRig([]);
+  failed.world.handExecuteResult = { ok: false, reason: "spawn was not confirmed", rolledBack: true };
+  rise(failed.controller);
+  failed.clock.advance(4);
+  assert.equal(failed.world.handExecutes.length, 1);
+  assert.equal(failed.log.warns.length, 1);
+  assert.match(failed.log.warns[0] ?? "", /Destroyer hand break failed: spawn was not confirmed/);
+  assert.deepEqual(failed.log.errors, []);
+
+  const partial = makeRig([]);
+  partial.world.handExecuteResult = { ok: false, reason: "target remained", rolledBack: false };
+  rise(partial.controller);
+  partial.clock.advance(4);
+  assert.match(partial.log.warns[0] ?? "", /target remained \(rollback incomplete\)/);
+
+  const thrown = makeRig([]);
+  thrown.world.handExecuteThrows = true;
+  rise(thrown.controller);
+  thrown.clock.advance(4);
+  assert.equal(thrown.world.handExecutes.length, 1);
+  assert.equal(thrown.log.errors.length, 1);
+  assert.match(thrown.log.errors[0] ?? "", /Destroyer hand break transaction threw: hand commit failed unexpectedly/);
+  assert.deepEqual(thrown.log.warns, []);
   assert.equal(thrown.controller.pendingCount, 0);
 });
 

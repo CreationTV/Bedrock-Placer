@@ -5,11 +5,11 @@
   <img src="packs/Placer_RP/textures/items/destroyer_icon.png" alt="带破碎齿的破坏器" width="96">
 </p>
 
-同一个基岩版附加包提供两台九格红石机器。放置器会在前方一格放置方块或种植作物，破坏器会选择合适的工具开采前方一格。两台机器都支持六个朝向和漏斗自动装卸。
+同一个基岩版附加包提供两台九格红石机器。放置器会在前方一格放置方块或种植作物，破坏器会开采前方一格，优先使用合适的工具，能徒手挖掘的方块也可以空仓开采。两台机器都支持六个朝向和漏斗自动装卸。
 
-One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse places or plants one block with the Placer, or mines one block using the first suitable tool in the Destroyer. Both support hopper input and extraction. In the Destroyer, a tool with Mending keeps its current durability on every successful use, even without XP.
+One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse places or plants one block with the Placer, or mines one block with the Destroyer. The Destroyer uses the first suitable tool, falls back to bare hands where possible and plays the sound of the block that broke. Both support hopper input and extraction. In the Destroyer, a tool with Mending keeps its current durability on every successful use, even without XP.
 
-**[GitHub Releases](https://github.com/CreationTV/Bedrock-Placer/releases)** · [480 种投入物品](SUPPORTED_BLOCKS.txt) · [MIT 许可证](LICENSE)
+**[下载 1.3.0](https://github.com/CreationTV/More-Functional-block/releases/tag/v1.3.0)** · [历史版本](https://github.com/CreationTV/More-Functional-block/releases) · [480 种投入物品](SUPPORTED_BLOCKS.txt) · [MIT 许可证](LICENSE)
 
 ## 安装
 
@@ -42,8 +42,10 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 
 让破碎齿朝向石头，把铁斧放在第一格、铁镐放在第二格，按一下侧面的按钮。石头会掉落圆石，只有铁镐消耗耐久。再放一块石头，取出铁镐重试，石头会留在原位，铁斧也不会掉耐久。
 
-- 每次执行都从第一格开始检查。前面放非工具、类型不符或等级不足的工具，都会继续找下一格。整个库存都不合适时跳过这次动作。
-- 原木用斧，泥土用锹，石头用镐。铁矿石可用石镐或铜镐，钻石矿石至少用铁镐，黑曜石需要钻石镐或下界合金镐。空气、液体、基岩等目标不会触发挖掘。
+- 每次执行都从第一格开始检查。前面放非工具、类型不符或等级不足的工具，都会继续找下一格。有多把合适的工具时只使用第一把。
+- **徒手挖掘**　空仓或没有合适工具时，破坏器会尝试徒手挖掘。泥土、沙子、原木都能采集，不会磨损其他工具。打破玻璃时会发出声音，和徒手打破一样没有掉落物。
+- **工具要求**　原木优先用斧，泥土优先用锹，石头需要镐。铁矿石可用石镐或铜镐，钻石矿石至少用铁镐，黑曜石需要钻石镐或下界合金镐。空气、液体、基岩等目标不会触发挖掘。
+- **破坏音效**　成功挖掘后，从目标格中心播放对应方块的原版破坏声。徒手挖掘和工具挖掘都能触发。目标未被破坏时没有破坏声。
 - 按所选工具计算掉落，支持精准采集、时运和耐久附魔。物品从目标位置掉出。工具损坏后槽位腾空，下次触发会重新选工具。
 - **经验修补**　破坏器使用带有经验修补的工具时，挖任何有效目标都不消耗耐久，无需经验球。已有磨损保持不变，即使只剩一点耐久也能反复使用。这个效果只对本次选中的工具生效，不改变工具类型和采掘等级要求。
 - 自动补充工具时让上方漏斗朝下。收集产物的漏斗要放在**目标格下方**。机器正下方的漏斗会直接抽走机器里的工具，包括新工具和附魔工具。
@@ -82,7 +84,7 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 
 ## 已知限制
 
-破坏器根据工具与方块的采掘标签判断类型和等级，再按游戏的掉落规则处理。没有适用工具的方块（例如玻璃）会被跳过。其他附加包中缺少这些标签的方块可能无法识别。破坏器生成物品掉落，不模拟玩家的经验获取。
+破坏器依据采掘标签判断工具类型和等级，按游戏规则生成掉落物。徒手挖掘限原版方块，仍会跳过受保护的目标。其他附加包中缺少采掘标签的方块可能无法识别。破坏器生成物品掉落，不模拟玩家的经验获取。
 
 放置器仅处理[清单](SUPPORTED_BLOCKS.txt)中的物品。种植按已适配的基底和环境判断，特殊地形或其他附加包的基底可能无法识别。暂不支持台阶、门、床、装有物品的潜影盒等特殊方块。比较器暂时无法读取库存，漏斗矿车和投掷器直接注入尚未适配。高频电路中，搬运时序与原版漏斗可能有差异。
 

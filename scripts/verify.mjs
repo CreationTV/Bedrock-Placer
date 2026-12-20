@@ -641,6 +641,16 @@ check("16 张原创位图均可解码、尺寸正确且不是空白图", () => {
   }
 });
 
+check("破坏器的徒手掉落和破坏音效已打包", () => {
+  const bundle = readDist(`${BP}/scripts/placer.js`);
+  assert.match(bundle, /generateLootFromBlock\(target\)/);
+  assert.match(bundle, /function breakingSoundFor\(/);
+  assert.match(bundle, /playDestroyerBreakSound\(dimension, center, plan\.targetTypeId\)/);
+  for (const event of ["dig.wood", "dig.gravel", "dig.stone", "random.glass", "break.amethyst_block"]) {
+    assert.ok(bundle.includes(`"${event}"`), `missing breaking sound ${event}`);
+  }
+});
+
 check("打包脚本包含已实现的注册、朝向适配、调度与漏斗桥接代码", () => {
   const bundle = readDist(`${BP}/scripts/placer.js`);
   assert.match(bundle, /function placementSoundFor\(/);
