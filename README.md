@@ -1,4 +1,4 @@
-# Bedrock Placer 1.3.0 · 放置器与破坏器
+# More Functional block 1.3.0 · 放置器与破坏器
 
 <p align="center">
   <img src="packs/Placer_RP/textures/items/placer_icon.png" alt="铜制放置器" width="96">
@@ -7,7 +7,7 @@
 
 同一个基岩版附加包提供两台九格红石机器。放置器会在前方一格放置方块或种植作物，破坏器会选择合适的工具开采前方一格。两台机器都支持六个朝向和漏斗自动装卸。
 
-One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse places or plants one block with the Placer, or mines one block using the first suitable tool in the Destroyer. Both support hopper input and extraction.
+One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse places or plants one block with the Placer, or mines one block using the first suitable tool in the Destroyer. Both support hopper input and extraction. In the Destroyer, a tool with Mending keeps its current durability on every successful use, even without XP.
 
 **[GitHub Releases](https://github.com/CreationTV/Bedrock-Placer/releases)** · [480 种投入物品](SUPPORTED_BLOCKS.txt) · [MIT 许可证](LICENSE)
 
@@ -16,7 +16,7 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 目标版本为基岩版 **26.51**，在 Bedrock Dedicated Server **1.26.51.1** 上测试。其他版本尚未验证。
 
 1. 备份世界或新建测试世界。选择对应版本的 `.mcaddon`，用 Minecraft 打开。
-2. 在世界设置中启用同一套 Placer 行为包和资源包。
+2. 在世界设置中启用 **More Functional block** 的行为包和资源包。
 3. 在实验选项中开启 **即将推出的创作者功能**（Upcoming Creator Features）。不需要启用 Beta API。
 
 专用服务器可将 `.mcaddon` 当作 ZIP 解压，把 `Placer_BP` 放入 `behavior_packs`，把 `Placer_RP` 放入 `resource_packs`。在目标世界的两个包清单中分别追加下表对应项，保留原有条目。世界需已开启上述实验选项。
@@ -26,7 +26,7 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 | `world_behavior_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d01` | `[1,3,0]` |
 | `world_resource_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d05` | `[1,3,0]` |
 
-升级旧世界时沿用原包 UUID，替换两个包目录，并将两个清单里对应的版本改为 `[1,3,0]`。每个 UUID 只保留一条记录。资源包保留 `pbr` 能力声明。
+这是原 Bedrock Placer 附加包的升级版。升级旧世界时沿用原包 UUID，替换两个包目录，并将两个清单里对应的版本改为 `[1,3,0]`。每个 UUID 只保留一条记录。资源包保留 `pbr` 能力声明。
 
 ## 合成与使用
 
@@ -45,6 +45,7 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 - 每次执行都从第一格开始检查。前面放非工具、类型不符或等级不足的工具，都会继续找下一格。整个库存都不合适时跳过这次动作。
 - 原木用斧，泥土用锹，石头用镐。铁矿石可用石镐或铜镐，钻石矿石至少用铁镐，黑曜石需要钻石镐或下界合金镐。空气、液体、基岩等目标不会触发挖掘。
 - 按所选工具计算掉落，支持精准采集、时运和耐久附魔。物品从目标位置掉出。工具损坏后槽位腾空，下次触发会重新选工具。
+- **经验修补**　破坏器使用带有经验修补的工具时，挖任何有效目标都不消耗耐久，无需经验球。已有磨损保持不变，即使只剩一点耐久也能反复使用。这个效果只对本次选中的工具生效，不改变工具类型和采掘等级要求。
 - 自动补充工具时让上方漏斗朝下。收集产物的漏斗要放在**目标格下方**。机器正下方的漏斗会直接抽走机器里的工具，包括新工具和附魔工具。
 
 ### 两台机器的共同规则
@@ -97,7 +98,7 @@ npm run build
 npm run verify
 ```
 
-安装包输出到 `dist/Placer.mcaddon`。行为包与资源包分别输出到 `dist/Placer_BP` 和 `dist/Placer_RP`。
+安装包输出到 `dist/More Functional block.mcaddon`。行为包与资源包分别输出到 `dist/Placer_BP` 和 `dist/Placer_RP`。
 
 | 路径 | 内容 |
 | --- | --- |

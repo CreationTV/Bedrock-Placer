@@ -186,8 +186,11 @@ export type ToolWearOutcome =
 /**
  * Roll exactly one successful-use wear event. Unbreaking is consulted through
  * the native durability component (0..3 are clamped by the runtime contract).
+ * Mending on the selected tool prevents wear entirely without rolling or
+ * touching experience; tool eligibility is decided separately.
  */
 export function decideToolWear(tool: DestroyerToolStack, rng: () => number): ToolWearOutcome {
+  if (toolEnchantmentLevel(tool, "mending") > 0) return { kind: "none" };
   const durability = tool.durability;
   if (durability === undefined || durability.unbreakable) return { kind: "none" };
   const unbreaking = Math.max(0, Math.min(3, toolEnchantmentLevel(tool, "unbreaking")));

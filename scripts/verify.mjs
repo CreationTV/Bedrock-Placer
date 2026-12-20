@@ -26,7 +26,7 @@ if (requestedOutput !== undefined && !OUTPUT_NAME_PATTERN.test(requestedOutput))
 }
 const OUTPUT_NAME = requestedOutput ?? "dist";
 const DIST = join(ADDON, OUTPUT_NAME);
-const ARCHIVE = join(DIST, "Placer.mcaddon");
+const ARCHIVE = join(DIST, "More Functional block.mcaddon");
 const BP = "Placer_BP";
 const RP = "Placer_RP";
 const ID = "mineblyat:placer";
@@ -166,7 +166,7 @@ check("输出目录同时包含两个包与 .mcaddon", () => {
     assert.fail(`${OUTPUT_NAME} directory missing`);
   }
   assert.ok(outputInfo.isDirectory() && !outputInfo.isSymbolicLink(), `${OUTPUT_NAME} must be a real directory, not a symlink`);
-  assert.deepEqual(readdirSync(DIST).sort(), [BP, RP, "Placer.mcaddon"].sort());
+  assert.deepEqual(readdirSync(DIST).sort(), [BP, RP, "More Functional block.mcaddon"].sort());
   assert.ok(lstatSync(ARCHIVE).isFile());
   assert.ok(lstatSync(ARCHIVE).size > 0);
   diskNames = [...listFiles(join(DIST, BP), BP), ...listFiles(join(DIST, RP), RP)].sort();
@@ -610,9 +610,9 @@ check("Destroyer 的物品、配方、掉落表、物品图标与中英文文本
       }
       const description = entries.get(`item.${DESTROYER_ID}.description`) ?? "";
       assert.ok(description.includes(lang === "zh_CN" ? "工具" : "tool"), `${pack} ${lang} missing tool instructions`);
-      const packName = entries.get("pack.name") ?? "";
-      assert.ok(packName.includes(lang === "zh_CN" ? "破坏器" : "Destroyer"), `${pack} ${lang} pack.name must mention Destroyer`);
-      assert.ok(packName.includes(lang === "zh_CN" ? "放置器" : "Placer"), `${pack} ${lang} pack.name must still mention Placer`);
+      assert.equal(entries.get("pack.name"), "More Functional block", `${pack} ${lang} pack.name`);
+      const header = jsonDist(`${pack}/manifest.json`).header;
+      assert.ok(["pack.name", "More Functional block"].includes(header.name), `${pack} header name`);
       const packDescription = entries.get("pack.description") ?? "";
       assert.ok(packDescription.includes(lang === "zh_CN" ? "破坏器" : "Destroyer"), `${pack} ${lang} pack.description must mention Destroyer`);
       for (const key of [`item.${ID}`, `item.${ID}.name`, `tile.${ID}.name`, `entity.${ID}.name`]) {
@@ -721,6 +721,7 @@ check("源码核心规则在打包产物中可见", () => {
     "removeBlockIfMatches",
     "consumeOne",
     "hasEntityCollision",
+    "mending",
     "PLACER_INVENTORY_SIZE",
     "PLACER_DELAY_TICKS",
     "ENTITY_COLLISION_QUERY_RADIUS",

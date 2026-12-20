@@ -232,7 +232,7 @@ if (dependency.version !== installedServer.version) {
 // ---------------------------------------------------------------------------
 // 4. Zip .mcaddon with deterministic ordering + entry timestamps
 // ---------------------------------------------------------------------------
-console.log("[placer build] packing dist/Placer.mcaddon");
+console.log("[placer build] packing dist/More Functional block.mcaddon");
 const files = listFiles(stagingDir);
 if (files.length === 0) fail("build staging directory is empty");
 const archiveEntries = {};
@@ -245,8 +245,8 @@ for (const file of files) {
 const zipBytes = zipSync(archiveEntries, { level: 9, mtime: FIXED_MTIME });
 // Put the archive into staging too, so the final directory rename publishes the
 // complete package in one step rather than leaving a half-written destination.
-const archivePath = join(outDir, "Placer.mcaddon");
-writeFileSync(join(stagingDir, "Placer.mcaddon"), zipBytes);
+const archivePath = join(outDir, "More Functional block.mcaddon");
+writeFileSync(join(stagingDir, "More Functional block.mcaddon"), zipBytes);
 
 if (freshCheckOutput && pathExistsNoFollow(outDir)) {
   fail(`PLACER_OUT target appeared during the build; choose a fresh dist-check-<digits> directory: ${outputName}`);

@@ -143,6 +143,165 @@ test("tool wear is skipped without durability or with unbreakable tools", () => 
   assert.deepEqual(decideToolWear(unbreakable, () => 0), { kind: "none" });
 });
 
+test("mending with or without the minecraft namespace prevents wear without calling damageChance or rng", () => {
+  for (const id of ["mending", "minecraft:mending"]) {
+    let damageChanceCalls = 0;
+    let rngCalls = 0;
+    const tool = makeTool("minecraft:diamond_pickaxe", {
+      durability: makeDurability({
+        damage: 0,
+        maxDurability: 3,
+        damageChance() {
+          damageChanceCalls++;
+          return 100;
+        },
+      }),
+      enchantments: [{ id, level: 1 }],
+    });
+    assert.deepEqual(decideToolWear(tool, () => {
+      rngCalls++;
+      return 0;
+    }), { kind: "none" }, id);
+    assert.equal(damageChanceCalls, 0, id);
+    assert.equal(rngCalls, 0, id);
+  }
+});
+
+test("mending protects the last durability point and coexists with durability and other enchantments", () => {
+  let damageChanceCalls = 0;
+  let rngCalls = 0;
+  const durability = makeDurability({
+    damage: 2,
+    maxDurability: 3,
+    damageChance() {
+      damageChanceCalls++;
+      return 100;
+    },
+  });
+  const tool = makeTool("minecraft:diamond_pickaxe", {
+    tags: ["minecraft:is_pickaxe", "minecraft:diamond_tier"],
+    durability,
+    enchantments: [
+      { id: "minecraft:unbreaking", level: 3 },
+      { id: "minecraft:mending", level: Number.NaN },
+      { id: "mending", level: 1 },
+      { id: "minecraft:fortune", level: 3 },
+      { id: "minecraft:efficiency", level: 5 },
+    ],
+  });
+  for (let use = 0; use < 3; use++) {
+    assert.deepEqual(decideToolWear(tool, () => {
+      rngCalls++;
+      return 0;
+    }), { kind: "none" });
+  }
+  assert.equal(durability.damage, 2);
+  assert.equal(damageChanceCalls, 0);
+  assert.equal(rngCalls, 0);
+
+  const singleUse = makeTool("minecraft:iron_axe", {
+    tags: ["minecraft:is_axe"],
+    durability: makeDurability({ damage: 0, maxDurability: 1 }),
+    enchantments: [{ id: "mending", level: 1 }],
+  });
+  assert.deepEqual(decideToolWear(singleUse, () => { throw new Error("mending must not roll rng"); }), { kind: "none" });
+});
+
+test("no mending or an invalid mending level still wears and breaks normally", () => {
+  const invalidLevels: Array<{ readonly id: string; readonly level: number }> = [
+    { id: "minecraft:unbreaking", level: 3 },
+    { id: "minecraft:efficiency", level: 5 },
+    { id: "mending", level: 0 },
+    { id: "minecraft:mending", level: -1 },
+    { id: "mending", level: 0.9 },
+    { id: "minecraft:mending", level: Number.NaN },
+    { id: "mending", level: Number.POSITIVE_INFINITY },
+    { id: "minecraft:mending", level: Number.NEGATIVE_INFINITY },
+  ];
+  for (const { id, level } of invalidLevels) {
+    let damageChanceCalls = 0;
+    let rngCalls = 0;
+    const tool = makeTool("minecraft:iron_pickaxe", {
+      durability: makeDurability({
+        damage: 0,
+        maxDurability: 3,
+        damageChance() {
+          damageChanceCalls++;
+          return 100;
+        },
+      }),
+      enchantments: [{ id, level }],
+    });
+    assert.deepEqual(decideToolWear(tool, () => {
+      rngCalls++;
+      return 0;
+    }), { kind: "damage", damage: 1 }, `${id} ${level}`);
+    assert.equal(damageChanceCalls, 1, `${id} ${level}`);
+    assert.equal(rngCalls, 1, `${id} ${level}`);
+  }
+
+  const lastPoint = makeTool("minecraft:iron_pickaxe", {
+    durability: makeDurability({ damage: 2, maxDurability: 3 }),
+    enchantments: [{ id: "unbreaking", level: 3 }],
+  });
+  assert.deepEqual(decideToolWear(lastPoint, () => 0), { kind: "break" });
+});
+
+test("only the selected tool's own mending enchantment suppresses its wear", () => {
+  const mendingInAnotherSlot = makeTool("minecraft:diamond_pickaxe", {
+    tags: ["minecraft:is_pickaxe", "minecraft:diamond_tier"],
+    durability: makeDurability({ damage: 1, maxDurability: 5 }),
+    enchantments: [{ id: "minecraft:mending", level: 1 }],
+  });
+  const selectedWithoutMending = makeTool("minecraft:iron_pickaxe", {
+    tags: ["minecraft:is_pickaxe", "minecraft:iron_tier"],
+    durability: makeDurability({ damage: 1, maxDurability: 5 }),
+    enchantments: [
+      { id: "minecraft:unbreaking", level: 2 },
+      { id: "minecraft:efficiency", level: 4 },
+    ],
+  });
+  let damageChanceCalls = 0;
+  let rngCalls = 0;
+  const selectedDurability = makeDurability({
+    damage: selectedWithoutMending.durability!.damage,
+    maxDurability: selectedWithoutMending.durability!.maxDurability,
+    damageChance() {
+      damageChanceCalls++;
+      return 100;
+    },
+  });
+  const selected = { ...selectedWithoutMending, durability: selectedDurability };
+  assert.deepEqual(decideToolWear(selected, () => {
+    rngCalls++;
+    return 0;
+  }), { kind: "damage", damage: 2 });
+  assert.equal(damageChanceCalls, 1);
+  assert.equal(rngCalls, 1);
+  assert.deepEqual(
+    decideToolWear(mendingInAnotherSlot, () => { throw new Error("mending in its own slot must prevent rolling"); }),
+    { kind: "none" },
+  );
+});
+
+test("mending does not change tool type or harvest tier requirements", () => {
+  const mending = [{ id: "minecraft:mending", level: 1 }];
+  const stonePickaxe = makeTool("minecraft:stone_pickaxe", {
+    tags: ["minecraft:is_pickaxe", "minecraft:stone_tier"],
+    enchantments: mending,
+  });
+  const axe = makeTool("minecraft:diamond_axe", { tags: ["minecraft:is_axe"], enchantments: mending });
+  const diamondOre = makeBlock("minecraft:diamond_ore", {
+    tags: [PICKAXE_DESTRUCTIBLE, IRON_TIER_DESTRUCTIBLE],
+  });
+  const log = makeBlock("minecraft:oak_log", { tags: [AXE_DESTRUCTIBLE] });
+  assert.equal(canUseToolFor(stonePickaxe, diamondOre), false);
+  assert.equal(canUseToolFor(axe, diamondOre), false);
+  assert.equal(canUseToolFor(stonePickaxe, log), false);
+  assert.equal(canUseToolFor(axe, log), true);
+  assert.equal(canUseToolFor(pickaxeWithTier("minecraft:iron_pickaxe", "minecraft:iron_tier"), diamondOre), true);
+});
+
 test("native damage chance is consumed as a percentage and unbreaking is clamped to 0..3", () => {
   const seen: number[] = [];
   const durability = makeDurability({

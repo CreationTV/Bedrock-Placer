@@ -1,5 +1,5 @@
-pack.name=Placer & Destroyer Resources [26.51]
-pack.description=Models, original pixel-art textures and interface strings for the Placer and Destroyer.
+pack.name=More Functional block
+pack.description=More Functional block resource pack: Models, original pixel-art textures and interface strings for the Placer and Destroyer.
 item.mineblyat:placer=Placer
 item.mineblyat:placer.name=Placer
 item.mineblyat:placer.description=Store blocks and pulse with redstone to place them in front. Adjacent hoppers can feed or pull items automatically.

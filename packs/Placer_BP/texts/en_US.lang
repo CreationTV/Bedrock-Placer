@@ -1,5 +1,5 @@
-pack.name=Placer & Destroyer [26.51]
-pack.description=Use the Placer to place stored full blocks in front one at a time, or insert a mining tool into the Destroyer and pulse it with redstone to mine the single block directly in front using the first suitable tool. Adjacent hoppers can feed or pull items.
+pack.name=More Functional block
+pack.description=More Functional block behavior pack: Use the Placer to place stored full blocks in front one at a time, or insert a mining tool into the Destroyer and pulse it with redstone to mine the single block directly in front using the first suitable tool. Adjacent hoppers can feed or pull items.
 item.mineblyat:placer=Placer
 item.mineblyat:placer.name=Placer
 item.mineblyat:placer.description=Store blocks and pulse with redstone to place them in front. Adjacent hoppers can feed or pull items automatically.

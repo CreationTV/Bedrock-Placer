@@ -1,5 +1,5 @@
-pack.name=放置器与破坏器资源包 [26.51]
-pack.description=放置器与破坏器的模型、原创像素贴图与界面文本。
+pack.name=More Functional block
+pack.description=More Functional block 资源包：放置器与破坏器的模型、原创像素贴图与界面文本。
 item.mineblyat:placer=放置器
 item.mineblyat:placer.name=放置器
 item.mineblyat:placer.description=储存方块，通入红石脉冲即可向前逐个放置；相邻漏斗可自动补货或抽取。
