@@ -7,6 +7,9 @@
     },
     "destroyer_icon": {
       "textures": "textures/items/destroyer_icon"
+    },
+    "enhanced_crafter_icon": {
+      "textures": "textures/items/enhanced_crafter_icon"
     }
   }
 }

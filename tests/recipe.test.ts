@@ -6,6 +6,7 @@ import test from "node:test";
 const RECIPES_DIR = join(process.cwd(), "packs", "Placer_BP", "recipes");
 const RECIPE_PATH = join(RECIPES_DIR, "placer.json");
 const DESTROYER_RECIPE_PATH = join(RECIPES_DIR, "destroyer.json");
+const ENHANCED_CRAFTER_RECIPE_PATH = join(RECIPES_DIR, "enhanced_crafter.json");
 const RECIPE_ID = "mineblyat:placer";
 
 interface ShapedRecipe {
@@ -60,7 +61,7 @@ test("placer shaped recipe has the exact CCC/RQR/CCC slots, one placer output an
 });
 
 test("legacy dispenser-centered placer recipe is absent from the recipe pack", () => {
-  assert.deepEqual(readdirSync(RECIPES_DIR).sort(), ["destroyer.json", "placer.json"]);
+  assert.deepEqual(readdirSync(RECIPES_DIR).sort(), ["destroyer.json", "enhanced_crafter.json", "placer.json"]);
   const raw = readFileSync(RECIPE_PATH, "utf8");
   assert.ok(!raw.includes("RDR"), "legacy RDR pattern must not exist");
   assert.ok(!raw.toLowerCase().includes("dispenser"), "legacy dispenser ingredient or unlock must not exist");
@@ -87,5 +88,29 @@ test("destroyer shaped recipe has the exact CCC/RPR/CCC slots, one destroyer out
     { item: "minecraft:copper_ingot" },
     { item: "minecraft:redstone" },
     { item: "minecraft:iron_pickaxe" },
+  ]);
+});
+
+test("enhanced crafter shaped recipe has the exact CCC/CTC/RDR slots, one output and matching unlocks", () => {
+  const document = JSON.parse(readFileSync(ENHANCED_CRAFTER_RECIPE_PATH, "utf8")) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(document).sort(), ["format_version", "minecraft:recipe_shaped"]);
+  assert.equal(document.format_version, "1.20.10");
+  const recipe = document["minecraft:recipe_shaped"] as ShapedRecipe;
+  assert.deepEqual(Object.keys(recipe).sort(), ["description", "key", "pattern", "result", "tags", "unlock"]);
+  assert.equal(recipe.description.identifier, "mineblyat:enhanced_crafter");
+  assert.deepEqual(recipe.tags, ["crafting_table"]);
+  assert.deepEqual(recipe.pattern, ["CCC", "CTC", "RDR"]);
+  assert.deepEqual(recipe.key, {
+    C: { item: "minecraft:copper_ingot" },
+    T: { item: "minecraft:crafting_table" },
+    R: { item: "minecraft:redstone" },
+    D: { item: "minecraft:dropper" },
+  });
+  assert.deepEqual(recipe.result, { item: "mineblyat:enhanced_crafter", count: 1 });
+  assert.deepEqual(recipe.unlock, [
+    { item: "minecraft:copper_ingot" },
+    { item: "minecraft:crafting_table" },
+    { item: "minecraft:redstone" },
+    { item: "minecraft:dropper" },
   ]);
 });

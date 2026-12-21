@@ -67,6 +67,7 @@ import {
   type DestroyerToolStack,
   type DestroyerWorld,
 } from "./destroyer.js";
+import { registerEnhancedCrafter } from "./crafterRuntime.js";
 
 const FACING_STATE = "minecraft:facing_direction";
 const HORIZONTAL_STATE = "mineblyat:horizontal";
@@ -1134,4 +1135,5 @@ try {
   logger.error("Failed to subscribe to startup; the Placer component was not registered", error);
 }
 
+registerEnhancedCrafter();
 watchSilkBreaks();

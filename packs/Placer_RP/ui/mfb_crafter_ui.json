@@ -1,0 +1,833 @@
+{
+  "namespace": "server_form",
+
+  "main_screen_content": {
+    "type": "panel",
+    "size": [0, 0],
+    "controls": [
+      {
+        "server_form_factory": {
+          "type": "factory",
+          "control_ids": {
+            "long_form": "@server_form.mfb_crafter_routed_long_form",
+            "custom_form": "@server_form.custom_form"
+          }
+        }
+      }
+    ]
+  },
+
+  "mfb_crafter_routed_long_form": {
+    "type": "panel",
+    "anchor_from": "center",
+    "anchor_to": "center",
+    "size": [225, 200],
+    "controls": [
+      {
+        "vanilla_long_form@server_form.long_form": {
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not ((#title_text = '增强型合成器 · 未锁定') or (#title_text = '增强型合成器 · 已锁定')))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      },
+      {
+        "crafter_home@server_form.mfb_crafter_home_root": {
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "((#title_text = '增强型合成器 · 未锁定') or (#title_text = '增强型合成器 · 已锁定'))",
+              "target_property_name": "#visible"
+            }
+          ]
+        }
+      }
+    ]
+  },
+
+  "mfb_crafter_home_root": {
+    "type": "panel",
+    "anchor_from": "center",
+    "anchor_to": "center",
+    "size": [225, 200],
+    "layer": 3,
+    "bindings": [
+      { "binding_name": "#title_text" }
+    ],
+    "controls": [
+      {
+        "panel_bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [0, 0],
+          "size": [225, 200],
+          "texture": "textures/ui/mfb_crafter_panel",
+          "layer": 0
+        }
+      },
+      {
+        "home_title": {
+          "type": "label",
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [-9, 7],
+          "size": [158, 14],
+          "text": "#title_text",
+          "color": [1.0, 0.89, 0.6],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 1.05,
+          "text_alignment": "center",
+          "layer": 2
+        }
+      },
+      {
+        "notice_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [6, 20],
+          "size": [213, 21],
+          "collection_name": "form_buttons",
+          "layer": 2,
+          "controls": [
+            {
+              "notice_text": {
+                "type": "label",
+                "collection_index": 0,
+                "size": ["100%", "100%"],
+                "text": "#form_button_text",
+                "bindings": [
+                  {
+                    "binding_name": "#form_button_text",
+                    "binding_type": "collection",
+                    "binding_collection_name": "form_buttons"
+                  }
+                ],
+                "color": [0.86, 0.93, 0.98],
+                "shadow": true,
+                "font_type": "default",
+                "font_scale_factor": 0.78,
+                "text_alignment": "center"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "bag_channel": {
+          "type": "panel",
+          "anchor_from": "top_right",
+          "anchor_to": "top_right",
+          "offset": [-5, 7],
+          "size": [36, 18],
+          "collection_name": "form_buttons",
+          "layer": 7,
+          "controls": [
+            {
+              "bag_button@server_form.mfb_bag_button": {
+                "collection_index": 10
+              }
+            }
+          ]
+        }
+      },
+      {
+        "cell_grid_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [10, 44],
+          "size": [114, 114],
+          "collection_name": "form_buttons",
+          "layer": 3,
+          "controls": [
+            { "cell_0@server_form.mfb_slot_button": { "collection_index": 1, "offset": [0, 0] } },
+            { "cell_1@server_form.mfb_slot_button": { "collection_index": 2, "offset": [39, 0] } },
+            { "cell_2@server_form.mfb_slot_button": { "collection_index": 3, "offset": [78, 0] } },
+            { "cell_3@server_form.mfb_slot_button": { "collection_index": 4, "offset": [0, 39] } },
+            { "cell_4@server_form.mfb_slot_button": { "collection_index": 5, "offset": [39, 39] } },
+            { "cell_5@server_form.mfb_slot_button": { "collection_index": 6, "offset": [78, 39] } },
+            { "cell_6@server_form.mfb_slot_button": { "collection_index": 7, "offset": [0, 78] } },
+            { "cell_7@server_form.mfb_slot_button": { "collection_index": 8, "offset": [39, 78] } },
+            { "cell_8@server_form.mfb_slot_button": { "collection_index": 9, "offset": [78, 78] } }
+          ]
+        }
+      },
+      {
+        "lock_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [128, 78],
+          "size": [38, 46],
+          "collection_name": "form_buttons",
+          "layer": 6,
+          "controls": [
+            {
+              "lock_button@server_form.mfb_lock_button": {
+                "collection_index": 0
+              }
+            }
+          ]
+        }
+      },
+      {
+        "result_arrow": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [168, 93],
+          "size": [16, 16],
+          "texture": "textures/ui/mfb_crafter_arrow",
+          "layer": 2
+        }
+      },
+      {
+        "result_slot": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [185, 84],
+          "size": [34, 34],
+          "texture": "textures/ui/mfb_crafter_result",
+          "layer": 2
+        }
+      },
+      {
+        "result_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [161, 121],
+          "size": [63, 26],
+          "collection_name": "form_buttons",
+          "layer": 3,
+          "controls": [
+            {
+              "result_text": {
+                "type": "label",
+                "collection_index": 11,
+                "size": ["100%", "100%"],
+                "text": "#form_button_text",
+                "bindings": [
+                  {
+                    "binding_name": "#form_button_text",
+                    "binding_type": "collection",
+                    "binding_collection_name": "form_buttons"
+                  }
+                ],
+                "color": [1.0, 0.9, 0.68],
+                "shadow": true,
+                "font_type": "default",
+                "font_scale_factor": 0.62,
+                "text_alignment": "center"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "result_icon": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [188, 87],
+          "size": [28, 28],
+          "collection_name": "form_buttons",
+          "collection_index": 11,
+          "texture": "#form_button_texture",
+          "bindings": [
+            {
+              "binding_name": "#form_button_texture",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not (#form_button_texture = ''))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "layer": 4
+        }
+      },
+      {
+        "digest_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [6, 164],
+          "size": [213, 15],
+          "collection_name": "form_buttons",
+          "layer": 2,
+          "controls": [
+            {
+              "digest_text": {
+                "type": "label",
+                "collection_index": 12,
+                "size": ["100%", "100%"],
+                "text": "#form_button_text",
+                "bindings": [
+                  {
+                    "binding_name": "#form_button_text",
+                    "binding_type": "collection",
+                    "binding_collection_name": "form_buttons"
+                  }
+                ],
+                "color": [0.72, 0.89, 0.9],
+                "shadow": true,
+                "font_type": "default",
+                "font_scale_factor": 0.68,
+                "text_alignment": "center"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "hint_unlocked": {
+          "type": "label",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [6, 182],
+          "size": [213, 12],
+          "text": "点九宫格编辑 · 每格独立库存与启停",
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(#title_text = '增强型合成器 · 未锁定')",
+              "target_property_name": "#visible"
+            }
+          ],
+          "color": [0.68, 0.64, 0.82],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.62,
+          "text_alignment": "center",
+          "layer": 2
+        }
+      },
+      {
+        "hint_locked": {
+          "type": "label",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [6, 182],
+          "size": [213, 12],
+          "text": "已锁定 · 仅可查看配方与解锁",
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(#title_text = '增强型合成器 · 已锁定')",
+              "target_property_name": "#visible"
+            }
+          ],
+          "color": [0.96, 0.8, 0.56],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.62,
+          "text_alignment": "center",
+          "layer": 2
+        }
+      },
+      {
+        "close_channel": {
+          "type": "panel",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "offset": [5, 6],
+          "size": [20, 20],
+          "collection_name": "form_buttons",
+          "layer": 8,
+          "controls": [
+            {
+              "close_button@server_form.mfb_close_button": {
+                "collection_index": 13
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+
+  "mfb_slot_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 2,
+    "controls": [
+      {
+        "slot_state_icon": {
+          "type": "image",
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [0, 3],
+          "size": [18, 18],
+          "texture": "#form_button_texture",
+          "bindings": [
+            {
+              "binding_name": "#form_button_texture",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not (#form_button_texture = ''))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "layer": 3
+        }
+      },
+      {
+        "slot_label": {
+          "type": "label",
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [0, -2],
+          "size": [34, 15],
+          "text": "#form_button_text",
+          "bindings": [
+            {
+              "binding_name": "#form_button_text",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            }
+          ],
+          "color": [0.96, 0.96, 0.99],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.62,
+          "text_alignment": "center",
+          "layer": 4
+        }
+      }
+    ]
+  },
+
+  "mfb_slot_default": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_slot",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_slot_content": {} }
+    ]
+  },
+
+  "mfb_slot_hover": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_slot_hover",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_slot_content": {} }
+    ]
+  },
+
+  "mfb_slot_pressed": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_slot_pressed",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_slot_content": {} }
+    ]
+  },
+
+  "mfb_slot_button@common.button": {
+    "size": [36, 36],
+    "anchor_from": "top_left",
+    "anchor_to": "top_left",
+    "$pressed_button_name": "button.form_button_click",
+    "bindings": [
+      {
+        "binding_type": "collection_details",
+        "binding_collection_name": "form_buttons"
+      }
+    ],
+    "controls": [
+      { "default@server_form.mfb_slot_default": {} },
+      { "hover@server_form.mfb_slot_hover": {} },
+      { "pressed@server_form.mfb_slot_pressed": {} }
+    ]
+  },
+
+  "mfb_lock_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 2,
+    "controls": [
+      {
+        "lock_icon": {
+          "type": "image",
+          "anchor_from": "top_middle",
+          "anchor_to": "top_middle",
+          "offset": [0, 3],
+          "size": [28, 28],
+          "texture": "#form_button_texture",
+          "bindings": [
+            {
+              "binding_name": "#form_button_texture",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not (#form_button_texture = ''))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "layer": 3
+        }
+      },
+      {
+        "lock_caption_unlocked": {
+          "type": "label",
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [0, -3],
+          "size": [36, 13],
+          "text": "锁定",
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(#title_text = '增强型合成器 · 未锁定')",
+              "target_property_name": "#visible"
+            }
+          ],
+          "color": [1.0, 0.93, 0.72],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.78,
+          "text_alignment": "center",
+          "layer": 4
+        }
+      },
+      {
+        "lock_caption_locked": {
+          "type": "label",
+          "anchor_from": "bottom_middle",
+          "anchor_to": "bottom_middle",
+          "offset": [0, -3],
+          "size": [36, 13],
+          "text": "解锁",
+          "bindings": [
+            { "binding_name": "#title_text" },
+            {
+              "binding_type": "view",
+              "source_property_name": "(#title_text = '增强型合成器 · 已锁定')",
+              "target_property_name": "#visible"
+            }
+          ],
+          "color": [0.8, 1.0, 0.86],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.78,
+          "text_alignment": "center",
+          "layer": 4
+        }
+      }
+    ]
+  },
+
+  "mfb_lock_default": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_lock",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_lock_content": {} }
+    ]
+  },
+
+  "mfb_lock_hover": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_lock_hover",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_lock_content": {} }
+    ]
+  },
+
+  "mfb_lock_pressed": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_lock_pressed",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_lock_content": {} }
+    ]
+  },
+
+  "mfb_lock_button@common.button": {
+    "size": [38, 46],
+    "$pressed_button_name": "button.form_button_click",
+    "bindings": [
+      {
+        "binding_type": "collection_details",
+        "binding_collection_name": "form_buttons"
+      }
+    ],
+    "controls": [
+      { "default@server_form.mfb_lock_default": {} },
+      { "hover@server_form.mfb_lock_hover": {} },
+      { "pressed@server_form.mfb_lock_pressed": {} }
+    ]
+  },
+
+  "mfb_bag_content": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 2,
+    "controls": [
+      {
+        "bag_icon": {
+          "type": "image",
+          "anchor_from": "left_middle",
+          "anchor_to": "left_middle",
+          "offset": [4, 0],
+          "size": [12, 12],
+          "texture": "#form_button_texture",
+          "bindings": [
+            {
+              "binding_name": "#form_button_texture",
+              "binding_type": "collection",
+              "binding_collection_name": "form_buttons"
+            },
+            {
+              "binding_type": "view",
+              "source_property_name": "(not (#form_button_texture = ''))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "layer": 3
+        }
+      },
+      {
+        "bag_caption": {
+          "type": "label",
+          "anchor_from": "right_middle",
+          "anchor_to": "right_middle",
+          "offset": [-3, 0],
+          "size": [18, 12],
+          "text": "背包",
+          "color": [0.86, 0.98, 0.95],
+          "shadow": true,
+          "font_type": "default",
+          "font_scale_factor": 0.72,
+          "text_alignment": "right",
+          "layer": 4
+        }
+      }
+    ]
+  },
+
+  "mfb_bag_default": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_bag",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_bag_content": {} }
+    ]
+  },
+
+  "mfb_bag_hover": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_bag_hover",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_bag_content": {} }
+    ]
+  },
+
+  "mfb_bag_pressed": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_bag_pressed",
+          "layer": 0
+        }
+      },
+      { "content@server_form.mfb_bag_content": {} }
+    ]
+  },
+
+  "mfb_bag_button@common.button": {
+    "size": [36, 18],
+    "$pressed_button_name": "button.form_button_click",
+    "bindings": [
+      {
+        "binding_type": "collection_details",
+        "binding_collection_name": "form_buttons"
+      }
+    ],
+    "controls": [
+      { "default@server_form.mfb_bag_default": {} },
+      { "hover@server_form.mfb_bag_hover": {} },
+      { "pressed@server_form.mfb_bag_pressed": {} }
+    ]
+  },
+
+  "mfb_close_default": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_close",
+          "layer": 0
+        }
+      }
+    ]
+  },
+
+  "mfb_close_hover": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_close_hover",
+          "layer": 0
+        }
+      }
+    ]
+  },
+
+  "mfb_close_pressed": {
+    "type": "panel",
+    "size": ["100%", "100%"],
+    "layer": 1,
+    "controls": [
+      {
+        "bg": {
+          "type": "image",
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "size": ["100%", "100%"],
+          "texture": "textures/ui/mfb_crafter_close_pressed",
+          "layer": 0
+        }
+      }
+    ]
+  },
+
+  "mfb_close_button@common.button": {
+    "size": [20, 20],
+    "$pressed_button_name": "button.form_button_click",
+    "bindings": [
+      {
+        "binding_type": "collection_details",
+        "binding_collection_name": "form_buttons"
+      }
+    ],
+    "controls": [
+      { "default@server_form.mfb_close_default": {} },
+      { "hover@server_form.mfb_close_hover": {} },
+      { "pressed@server_form.mfb_close_pressed": {} }
+    ]
+  }
+}

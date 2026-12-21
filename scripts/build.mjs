@@ -2,9 +2,10 @@
 /**
  * Build a self-contained Bedrock add-on.
  *
- * 1. Compile TypeScript with the pinned compiler.
- * 2. Inline the small generated ES modules into one Bedrock script entry.
- *    (No globals, no Node APIs, only the @minecraft/server import remains.)
+ * 1. Bundle src/main.ts and its TypeScript modules with the pinned esbuild.
+ *    Only the Bedrock @minecraft/server and @minecraft/server-ui imports stay
+ *    external; relative modules are resolved by esbuild without globals or Node APIs.
+ * 2. Inject the project license and the root THIRD_PARTY_NOTICES.md into both packs.
  * 3. Assemble the two pack folders and archive in a fresh staging directory.
  * 4. Publish the complete staging directory to dist/ (default) or a fresh
  *    addon/dist-check-<digits>/ selected with PLACER_OUT.
@@ -24,15 +25,30 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { tmpdir } from "node:os";
-import { dirname, extname, join, posix, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build as esbuild } from "esbuild";
 import { zipSync } from "fflate";
-import ts from "typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 const OUTPUT_NAME_PATTERN = /^dist-check-[0-9]+$/;
+const PROJECT_LICENSE = "PolyForm-Noncommercial-1.0.0";
+const REQUIRED_NOTICE = "Required Notice: Copyright (c) 2026 CreationTV";
+const BUNDLE_NAME = "placer.js";
+const NOTICE_PACKAGES = [
+  ["@minecraft/server", "2.10.0", "MIT"],
+  ["@minecraft/server-ui", "2.2.0", "MIT"],
+  ["@minecraft/common", "1.3.0", "MIT"],
+  ["@minecraft/vanilla-data", "1.26.50", "MIT"],
+  ["esbuild", "0.28.2", "MIT"],
+  ["fflate", "0.8.2", "MIT"],
+  ["pngjs", "7.0.0", "MIT"],
+  ["typescript", "5.8.3", "Apache-2.0"],
+  ["@types/node", "22.15.3", "MIT"],
+  ["@types/pngjs", "6.0.5", "MIT"],
+  ["undici-types", "6.21.0", "MIT"],
+];
 
 function fail(message) {
   throw new Error(`[placer build] ${message}`);
@@ -45,6 +61,22 @@ function pathExistsNoFollow(path) {
   } catch (error) {
     if (error?.code === "ENOENT") return false;
     throw error;
+  }
+}
+
+function normalizeText(content) {
+  return content.replace(/\r\n?/g, "\n").trimEnd() + "\n";
+}
+
+function readPackageJson(directory) {
+  return assertJsonFile(join(directory, "package.json"));
+}
+
+function assertJsonFile(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    fail(`invalid JSON in ${relative(root, file)}: ${error.message}`);
   }
 }
 
@@ -64,14 +96,70 @@ if (freshCheckOutput && pathExistsNoFollow(outDir)) {
   fail(`PLACER_OUT target already exists; choose a fresh dist-check-<digits> directory: ${outputName}`);
 }
 
-// Compile generated JavaScript into a fresh temporary directory. No stale
-// compiler output can leak into the bundle, and restricted Windows runners that
-// lock files under build/ can still rebuild cleanly.
-const compiledDir = mkdtempSync(join(tmpdir(), "placer-tsc-"));
 const packsDir = join(root, "packs");
 // ZIP stores local wall-clock time. Preserve the tested archive in every timezone.
 const FIXED_MTIME = new Date(2026, 0, 1, 8, 0, 0);
-const BUNDLE_NAME = "placer.js";
+
+const projectPackage = readPackageJson(root);
+const addonVersion = projectPackage.version;
+if (typeof addonVersion !== "string" || !/^\d+\.\d+\.\d+$/.test(addonVersion)) {
+  fail(`package.json has an invalid version: ${String(addonVersion)}`);
+}
+if (projectPackage.license !== PROJECT_LICENSE) {
+  fail(`package.json license must be ${PROJECT_LICENSE}`);
+}
+
+const projectLicense = normalizeText(readFileSync(join(root, "LICENSE"), "utf8"));
+if (!projectLicense.includes(REQUIRED_NOTICE)) {
+  fail(`LICENSE must include exactly the required notice: ${REQUIRED_NOTICE}`);
+}
+
+/** Read the reviewed project notice; both packs must carry it verbatim. */
+function readThirdPartyNotices() {
+  const noticePath = join(root, "THIRD_PARTY_NOTICES.md");
+  if (!existsSync(noticePath) || !statSync(noticePath).isFile()) {
+    fail("missing THIRD_PARTY_NOTICES.md at the repository root; it is required in both packs");
+  }
+  const notice = normalizeText(readFileSync(noticePath, "utf8"));
+  if (!notice.includes(REQUIRED_NOTICE) || !notice.includes("not OSI-approved open source software")) {
+    fail("THIRD_PARTY_NOTICES.md is missing the project source-available licensing statement");
+  }
+  const noticeFlat = notice.replace(/\s+/g, " ");
+  const requiredStatements = [
+    `More Functional block ${addonVersion} is source-available software, not OSI-approved open source software.`,
+    "Releases up to and including version 1.3.0 were previously published under the MIT License.",
+    "The rights already granted under the MIT License for those releases and copies remain in effect.",
+    "2. RUNTIME PLATFORM MODULES (EXTERNAL)",
+    "3. BUILD AND TEST TOOLS (DEVELOPMENT ONLY)",
+    "4. LICENSE TEXTS AND THIRD-PARTY NOTICES",
+    "5. ENHANCED CRAFTER RECIPE AND TAG DATA SOURCES",
+    "(c) Mojang AB. All rights reserved.",
+    "This source is NOT MIT-licensed.",
+    "Creative Commons Attribution 4.0 International License",
+  ];
+  for (const statement of requiredStatements) {
+    if (!noticeFlat.includes(statement)) fail(`THIRD_PARTY_NOTICES.md is missing required statement: ${statement}`);
+  }
+  // Reject drift between installed package metadata and the reviewed root disclosure.
+  for (const [name, version, license] of NOTICE_PACKAGES) {
+    const installed = readPackageJson(join(root, "node_modules", ...name.split("/")));
+    if (installed.version !== version || installed.license !== license) {
+      fail(`third-party package ${name} is ${String(installed.version)} (${String(installed.license)}), expected ${version} (${license}); review THIRD_PARTY_NOTICES.md before building`);
+    }
+    const disclosure = `- ${name} ${version} - ${license} License\n`;
+    if (!notice.includes(disclosure)) fail(`THIRD_PARTY_NOTICES.md is missing package disclosure: ${disclosure.trim()}`);
+  }
+  for (const text of [
+    "Permission is hereby granted, free of charge, to any person obtaining a copy",
+    "Apache License",
+    "Version 2.0, January 2004",
+    "---- typescript 5.8.3 - ThirdPartyNoticeText.txt (Apache-2.0) ----",
+  ]) {
+    if (!notice.includes(text)) fail(`THIRD_PARTY_NOTICES.md is missing bundled license text: ${text}`);
+  }
+  if (notice.length <= 50000) fail("THIRD_PARTY_NOTICES.md is unexpectedly short; expected full third-party license texts");
+  return notice;
+}
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: root, stdio: "inherit", ...options });
@@ -98,76 +186,64 @@ function listFiles(directory, base = directory) {
   return files.sort((a, b) => a.relative.localeCompare(b.relative));
 }
 
-function assertJsonFile(file) {
-  try {
-    return JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    fail(`invalid JSON in ${relative(root, file)}: ${error.message}`);
-  }
-}
-
 // ---------------------------------------------------------------------------
-// 1. TypeScript
+// 1. Bundle TypeScript with pinned esbuild
 // ---------------------------------------------------------------------------
-console.log("[placer build] compiling TypeScript");
-const tsc = join(root, "node_modules", "typescript", "bin", "tsc");
-if (!existsSync(tsc)) fail("TypeScript is missing; run npm install first");
-run(process.execPath, [tsc, "-p", join(root, "tsconfig.json"), "--outDir", compiledDir]);
-
-// ---------------------------------------------------------------------------
-// 2. Bundle generated ESM files
-// ---------------------------------------------------------------------------
-const moduleOrder = ["directions.js", "expansion.js", "agriculture.js", "registry.js", "controller.js", "hopper.js", "placementSounds.js", "destroyer.js", "main.js"];
-const externalImports = [];
-const bodies = [];
-
-for (const filename of moduleOrder) {
-  const file = join(compiledDir, filename);
-  if (!existsSync(file)) fail(`missing compiler output: ${relative(root, file)}`);
-  const lines = readFileSync(file, "utf8").replace(/\r\n/g, "\n").split("\n");
-  const body = [];
-  for (let index = 0; index < lines.length; index += 1) {
-    let line = lines[index];
-    const trimmed = line.trim();
-    if (/^import\b/.test(trimmed)) {
-      // tsc emits one single-line import per module with our source style.
-      const match = /^import \{.*\} from "([^"]+)";$/.exec(trimmed);
-      if (!match) fail(`unexpected import shape in ${filename}:${index + 1}: ${trimmed}`);
-      if (match[1].startsWith("@minecraft/")) externalImports.push(trimmed);
-      else if (!match[1].startsWith("./")) fail(`unexpected bare import ${match[1]}`);
-      continue;
-    }
-    if (/^export \{[^}]*\};?$/.test(trimmed)) fail(`unexpected export list in ${filename}:${index + 1}`);
-    if (/^export\s+/.test(line)) line = line.replace(/^export\s+/, "");
-    body.push(line);
-  }
-  bodies.push(`// ---- ${filename} ----\n${body.join("\n").trim()}\n`);
-}
-
-const bundle = [
+console.log("[placer build] bundling TypeScript with esbuild 0.28.2");
+const banner = [
   "// Generated by scripts/build.mjs. Edit src/*.ts and rebuild instead of editing this file.",
-  "// Placer target: Minecraft Bedrock 26.51 (BDS 1.26.51.1), @minecraft/server 2.10.0.",
-  ...externalImports,
-  "",
-  ...bodies,
+  `// More Functional block ${addonVersion} - Minecraft Bedrock 26.51 (BDS 1.26.51.1).`,
+  `// License: ${PROJECT_LICENSE}. ${REQUIRED_NOTICE}.`,
 ].join("\n");
-
-if (/^\s*(?:import|export)\b/m.test(bundle.replace(/^import \{.*$/gm, ""))) {
-  fail("bundle still contains an import/export declaration");
+let buildResult;
+try {
+  buildResult = await esbuild({
+    absWorkingDir: root,
+    entryPoints: [join(root, "src", "main.ts")],
+    outfile: join(root, "scripts", BUNDLE_NAME),
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2020",
+    external: ["@minecraft/server", "@minecraft/server-ui"],
+    banner: { js: banner },
+    charset: "utf8",
+    legalComments: "none",
+    treeShaking: true,
+    minify: false,
+    sourcemap: false,
+    metafile: true,
+    logLevel: "silent",
+  });
+} catch (error) {
+  const details = error?.errors?.length
+    ? error.errors.map((item) => `${item.location?.file ?? "src"}:${item.location?.line ?? 0}:${item.location?.column ?? 0} ${item.text}`).join("; ")
+    : error?.message ?? String(error);
+  fail(`esbuild failed: ${details}`);
 }
+const outputFiles = buildResult.outputFiles ?? [];
+const jsOutput = outputFiles.find((file) => file.path.endsWith(".js"));
+if (outputFiles.length !== 1 || jsOutput === undefined) fail("esbuild must produce exactly one JavaScript bundle");
+let bundle = jsOutput.text;
+if (!bundle.endsWith("\n")) bundle += "\n";
+
+const metaOutputs = Object.values(buildResult.metafile?.outputs ?? {});
+if (metaOutputs.length !== 1) fail("esbuild metafile must describe exactly one bundle output");
+const allowedExternalImports = new Set(["@minecraft/server", "@minecraft/server-ui"]);
+const observedExternalImports = new Set();
+for (const imported of metaOutputs[0].imports ?? []) {
+  if (!imported.external || !allowedExternalImports.has(imported.path)) {
+    fail(`unexpected import in bundle: ${imported.path} (${imported.kind})`);
+  }
+  observedExternalImports.add(imported.path);
+}
+if (!observedExternalImports.has("@minecraft/server")) fail("bundle does not import @minecraft/server");
 if (/require\(|process\.|node:/.test(bundle)) fail("bundle contains a non-Bedrock runtime reference");
-
-const syntax = ts.transpileModule(bundle, {
-  fileName: BUNDLE_NAME,
-  reportDiagnostics: true,
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
-});
-if ((syntax.diagnostics ?? []).length > 0) {
-  fail(`bundle syntax check failed: ${syntax.diagnostics.map((item) => item.messageText).join("; ")}`);
-}
+if (/\bfrom\s+["']\.{1,2}\//.test(bundle)) fail("bundle still contains a relative import");
 
 // ---------------------------------------------------------------------------
-// 3. Assemble dist/
+// 2. Assemble dist/ and inject licenses
 // ---------------------------------------------------------------------------
 console.log("[placer build] assembling Placer_BP and Placer_RP");
 const bpSource = join(packsDir, "Placer_BP");
@@ -175,9 +251,10 @@ const rpSource = join(packsDir, "Placer_RP");
 for (const [label, source] of [["BP", bpSource], ["RP", rpSource]]) {
   if (!existsSync(source) || !statSync(source).isDirectory()) fail(`missing pack source ${label}: ${source}`);
 }
+const thirdPartyNotices = readThirdPartyNotices();
 
 // Build into a complete sibling staging directory on the same volume. Nothing in
-// the destination is changed until every pack file, script and archive is ready.
+// the destination is changed until every pack file, script, license and archive is ready.
 let stagingDir;
 try {
   stagingDir = mkdtempSync(join(root, ".placer-staging-"));
@@ -209,30 +286,46 @@ const rpManifest = assertJsonFile(join(rpDir, "manifest.json"));
 const scriptModules = (bpManifest.modules ?? []).filter((module) => module.type === "script");
 if (scriptModules.length !== 1) fail("BP manifest must declare exactly one script module");
 const expectedEntry = scriptModules[0].entry;
-if (typeof expectedEntry !== "string" || !expectedEntry.startsWith("scripts/")) {
-  fail("BP script entry must live below scripts/");
+if (typeof expectedEntry !== "string" || !expectedEntry.startsWith("scripts/") ||
+    expectedEntry.includes("\\") || expectedEntry.split("/").some((part) => part === "" || part === "." || part === "..")) {
+  fail("BP script entry must be a safe path below scripts/");
 }
 const bundleDestination = join(bpDir, ...expectedEntry.split("/"));
 mkdirSync(dirname(bundleDestination), { recursive: true });
 writeFileSync(bundleDestination, bundle, "utf8");
-// Check the combined module: TypeScript transpilation alone misses duplicate
-// declarations from different source files after the imports are removed.
+// esbuild parsing catches syntax errors; Node's own parser adds a second check
+// against the exact emitted bundle before anything is published.
 run(process.execPath, ["--check", bundleDestination]);
 if (expectedEntry !== `scripts/${BUNDLE_NAME}`) {
   fail(`BP manifest entry ${expectedEntry} disagrees with build output scripts/${BUNDLE_NAME}`);
 }
 
-const dependency = (bpManifest.dependencies ?? []).find((item) => typeof item?.module_name === "string");
-if (!dependency || dependency.module_name !== "@minecraft/server") fail("BP manifest is missing the @minecraft/server dependency");
-const installedServer = assertJsonFile(join(root, "node_modules", "@minecraft", "server", "package.json"));
-if (dependency.version !== installedServer.version) {
-  fail(`BP @minecraft/server version ${dependency.version} differs from installed ${installedServer.version}`);
+for (const [moduleName, expectedVersion] of [["@minecraft/server", "2.10.0"], ["@minecraft/server-ui", "2.2.0"]]) {
+  const dependency = (bpManifest.dependencies ?? []).find((item) => item?.module_name === moduleName);
+  if (!dependency || dependency.module_name !== moduleName) fail(`BP manifest is missing the ${moduleName} dependency`);
+  const installed = readPackageJson(join(root, "node_modules", ...moduleName.split("/")));
+  if (installed.version !== expectedVersion) {
+    fail(`expected installed ${moduleName} ${expectedVersion}, found ${String(installed.version)}`);
+  }
+  if (dependency.version !== installed.version) {
+    fail(`BP ${moduleName} version ${dependency.version} differs from installed ${installed.version}`);
+  }
+  if (projectPackage.devDependencies?.[moduleName] !== installed.version) {
+    fail(`package.json devDependencies.${moduleName} must be pinned exactly to ${installed.version}`);
+  }
+}
+if (rpManifest.header?.version === undefined) fail("RP manifest is missing its header version");
+
+// Both packs carry the exact project license and one shared third-party notices file.
+for (const directory of [bpDir, rpDir]) {
+  writeFileSync(join(directory, "LICENSE.txt"), projectLicense, "utf8");
+  writeFileSync(join(directory, "THIRD_PARTY_NOTICES.txt"), thirdPartyNotices, "utf8");
 }
 
 // ---------------------------------------------------------------------------
-// 4. Zip .mcaddon with deterministic ordering + entry timestamps
+// 3. Zip .mcaddon with deterministic ordering + entry timestamps
 // ---------------------------------------------------------------------------
-console.log("[placer build] packing dist/More Functional block.mcaddon");
+console.log("[placer build] packing the staged More Functional block.mcaddon");
 const files = listFiles(stagingDir);
 if (files.length === 0) fail("build staging directory is empty");
 const archiveEntries = {};
@@ -297,5 +390,6 @@ if (backupDir !== undefined) {
 const sha256 = createHash("sha256").update(zipBytes).digest("hex");
 const bundleSha256 = createHash("sha256").update(bundle, "utf8").digest("hex");
 console.log(`[placer build] bundle ${expectedEntry} (${Buffer.byteLength(bundle, "utf8")} bytes, sha256 ${bundleSha256})`);
+console.log(`[placer build] external imports: ${[...observedExternalImports].sort().join(", ")}`);
 console.log(`[placer build] ${files.length} files + archive -> ${relative(root, archivePath)} (${zipBytes.length} bytes)`);
 console.log(`[placer build] mcaddon sha256 ${sha256}`);

@@ -1,0 +1,126 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.mineblyat_enhanced_crafter",
+        "texture_width": 16,
+        "texture_height": 16,
+        "visible_bounds_width": 2,
+        "visible_bounds_height": 2.5,
+        "visible_bounds_offset": [
+          0,
+          0.75,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "base",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -8,
+                0,
+                -8
+              ],
+              "size": [
+                16,
+                16,
+                16
+              ],
+              "pivot": [
+                0,
+                8,
+                0
+              ],
+              "uv": {
+                "north": { "material_instance": "north", "uv": [0, 0], "uv_size": [16, 16] },
+                "south": { "material_instance": "south", "uv": [0, 0], "uv_size": [16, 16] },
+                "east": { "material_instance": "east", "uv": [0, 0], "uv_size": [16, 16] },
+                "west": { "material_instance": "west", "uv": [0, 0], "uv_size": [16, 16] },
+                "up": { "material_instance": "up", "uv": [0, 0], "uv_size": [16, 16] },
+                "down": { "material_instance": "down", "uv": [0, 0], "uv_size": [16, 16] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "active",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -8.04,
+                -0.04,
+                -8.04
+              ],
+              "size": [
+                16.08,
+                16.08,
+                16.08
+              ],
+              "pivot": [
+                0,
+                8,
+                0
+              ],
+              "uv": {
+                "north": { "material_instance": "active_north", "uv": [0, 0], "uv_size": [16, 16] },
+                "south": { "material_instance": "active_south", "uv": [0, 0], "uv_size": [16, 16] },
+                "east": { "material_instance": "active_east", "uv": [0, 0], "uv_size": [16, 16] },
+                "west": { "material_instance": "active_west", "uv": [0, 0], "uv_size": [16, 16] },
+                "up": { "material_instance": "active_up", "uv": [0, 0], "uv_size": [16, 16] },
+                "down": { "material_instance": "active_down", "uv": [0, 0], "uv_size": [16, 16] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "crafting",
+          "pivot": [
+            0,
+            0,
+            0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -8.08,
+                -0.08,
+                -8.08
+              ],
+              "size": [
+                16.16,
+                16.16,
+                16.16
+              ],
+              "pivot": [
+                0,
+                8,
+                0
+              ],
+              "uv": {
+                "north": { "material_instance": "crafting_north", "uv": [0, 0], "uv_size": [16, 16] },
+                "south": { "material_instance": "crafting_south", "uv": [0, 0], "uv_size": [16, 16] },
+                "east": { "material_instance": "crafting_east", "uv": [0, 0], "uv_size": [16, 16] },
+                "west": { "material_instance": "crafting_west", "uv": [0, 0], "uv_size": [16, 16] },
+                "up": { "material_instance": "crafting_up", "uv": [0, 0], "uv_size": [16, 16] },
+                "down": { "material_instance": "crafting_down", "uv": [0, 0], "uv_size": [16, 16] }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

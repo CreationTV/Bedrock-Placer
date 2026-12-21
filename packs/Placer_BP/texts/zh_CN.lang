@@ -1,5 +1,5 @@
 pack.name=More Functional block
-pack.description=More Functional block 行为包：用放置器把储存的完整方块逐个放到面前；把挖掘工具放入破坏器并通入红石脉冲，它会用第一件合适的工具开采正前方一格。相邻漏斗可自动送入或抽取物品。
+pack.description=More Functional block 行为包：用放置器把储存的完整方块逐个放到面前；把挖掘工具放入破坏器并通入红石脉冲，它会用第一件合适的工具开采正前方一格；也可使用增强型合成器。相邻漏斗可自动送入或抽取物品。
 item.mineblyat:placer=放置器
 item.mineblyat:placer.name=放置器
 item.mineblyat:placer.description=储存方块，通入红石脉冲即可向前逐个放置；相邻漏斗可自动补货或抽取。
@@ -10,3 +10,8 @@ item.mineblyat:destroyer.name=破坏器
 item.mineblyat:destroyer.description=放入挖掘工具，红石脉冲会让破坏器用第一件合适的工具开采正前方一格。漏斗可送入或抽出工具。
 tile.mineblyat:destroyer.name=破坏器
 entity.mineblyat:destroyer.name=破坏器
+item.mineblyat:enhanced_crafter=增强型合成器
+item.mineblyat:enhanced_crafter.name=增强型合成器
+item.mineblyat:enhanced_crafter.description=可锁定配方并保留模板的红石合成器：相邻漏斗送入材料时会按库存均摊补充，先填满空位，再补入较少的同类堆叠。
+tile.mineblyat:enhanced_crafter.name=增强型合成器
+entity.mineblyat:enhanced_crafter.name=增强型合成器

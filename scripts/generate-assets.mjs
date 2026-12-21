@@ -1,5 +1,5 @@
 // Original 16 px block faces. The inventory icon uses these same texels.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pngjs from "pngjs";
@@ -7,7 +7,18 @@ import pngjs from "pngjs";
 const { PNG } = pngjs;
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const rp = "packs/Placer_RP/";
-const save = (path, png) => writeFileSync(join(root, path), PNG.sync.write(png));
+function writeIfChanged(target, bytes) {
+  let existing;
+  try {
+    existing = readFileSync(target);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  if (existing !== undefined && existing.equals(bytes)) return false;
+  writeFileSync(target, bytes);
+  return true;
+}
+const save = (path, png) => writeIfChanged(join(root, path), PNG.sync.write(png));
 const pixel = (img, x, y, rgb) => img.data.writeUInt32BE(rgb * 256 + 255, (y * img.width + x) * 4);
 function shade(rgb, light) {
   return [16, 8, 0].reduce((sum, shift) =>

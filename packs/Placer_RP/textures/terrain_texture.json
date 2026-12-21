@@ -39,6 +39,60 @@
     },
     "destroyer_bottom": {
       "textures": "textures/blocks/destroyer_bottom"
+    },
+    "enhanced_crafter_front": {
+      "textures": "textures/blocks/enhanced_crafter_front"
+    },
+    "enhanced_crafter_back": {
+      "textures": "textures/blocks/enhanced_crafter_back"
+    },
+    "enhanced_crafter_left": {
+      "textures": "textures/blocks/enhanced_crafter_left"
+    },
+    "enhanced_crafter_right": {
+      "textures": "textures/blocks/enhanced_crafter_right"
+    },
+    "enhanced_crafter_top": {
+      "textures": "textures/blocks/enhanced_crafter_top"
+    },
+    "enhanced_crafter_bottom": {
+      "textures": "textures/blocks/enhanced_crafter_bottom"
+    },
+    "enhanced_crafter_active_front": {
+      "textures": "textures/blocks/enhanced_crafter_active_front"
+    },
+    "enhanced_crafter_active_back": {
+      "textures": "textures/blocks/enhanced_crafter_active_back"
+    },
+    "enhanced_crafter_active_left": {
+      "textures": "textures/blocks/enhanced_crafter_active_left"
+    },
+    "enhanced_crafter_active_right": {
+      "textures": "textures/blocks/enhanced_crafter_active_right"
+    },
+    "enhanced_crafter_active_top": {
+      "textures": "textures/blocks/enhanced_crafter_active_top"
+    },
+    "enhanced_crafter_active_bottom": {
+      "textures": "textures/blocks/enhanced_crafter_active_bottom"
+    },
+    "enhanced_crafter_crafting_front": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_front"
+    },
+    "enhanced_crafter_crafting_back": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_back"
+    },
+    "enhanced_crafter_crafting_left": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_left"
+    },
+    "enhanced_crafter_crafting_right": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_right"
+    },
+    "enhanced_crafter_crafting_top": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_top"
+    },
+    "enhanced_crafter_crafting_bottom": {
+      "textures": "textures/blocks/enhanced_crafter_crafting_bottom"
     }
   }
 }

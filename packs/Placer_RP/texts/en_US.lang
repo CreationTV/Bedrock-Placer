@@ -1,5 +1,5 @@
 pack.name=More Functional block
-pack.description=More Functional block resource pack: Models, original pixel-art textures and interface strings for the Placer and Destroyer.
+pack.description=More Functional block resource pack: Models, original pixel-art textures and interface strings for the Placer, Destroyer and Enhanced Crafter.
 item.mineblyat:placer=Placer
 item.mineblyat:placer.name=Placer
 item.mineblyat:placer.description=Store blocks and pulse with redstone to place them in front. Adjacent hoppers can feed or pull items automatically.
@@ -10,3 +10,8 @@ item.mineblyat:destroyer.name=Destroyer
 item.mineblyat:destroyer.description=Insert a mining tool. A redstone pulse makes the Destroyer use the first suitable tool to mine the single block directly in front. Hoppers can feed in or pull out tools.
 tile.mineblyat:destroyer.name=Destroyer
 entity.mineblyat:destroyer.name=Destroyer
+item.mineblyat:enhanced_crafter=Enhanced Crafter
+item.mineblyat:enhanced_crafter.name=Enhanced Crafter
+item.mineblyat:enhanced_crafter.description=A redstone crafting block that can lock a recipe and keep its templates. Incoming hoppers distribute ingredients evenly: fill empty slots first, then top up the matching stack with the least stock.
+tile.mineblyat:enhanced_crafter.name=Enhanced Crafter
+entity.mineblyat:enhanced_crafter.name=Enhanced Crafter

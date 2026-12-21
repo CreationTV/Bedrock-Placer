@@ -1,42 +1,62 @@
-# More Functional block 1.3.0 · 放置器与破坏器
+# More Functional block 1.4.0 · 放置器、破坏器与增强型合成器
 
 <p align="center">
   <img src="packs/Placer_RP/textures/items/placer_icon.png" alt="铜制放置器" width="96">
   <img src="packs/Placer_RP/textures/items/destroyer_icon.png" alt="带破碎齿的破坏器" width="96">
+  <img src="packs/Placer_RP/textures/items/enhanced_crafter_icon.png" alt="增强型合成器" width="96">
 </p>
 
-同一个基岩版附加包提供两台九格红石机器。放置器会在前方一格放置方块或种植作物，破坏器会开采前方一格，优先使用合适的工具，能徒手挖掘的方块也可以空仓开采。两台机器都支持六个朝向和漏斗自动装卸。
+同一个基岩版附加包提供三台机器：放置器、破坏器和增强型合成器。放置器在前方放置方块或种植作物，破坏器开采前方一格；增强型合成器按配方合成，未锁定时逐格放料，锁定后以不消耗的模板配合红石连续生产。
 
-One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse places or plants one block with the Placer, or mines one block with the Destroyer. The Destroyer uses the first suitable tool, falls back to bare hands where possible and plays the sound of the block that broke. Both support hopper input and extraction. In the Destroyer, a tool with Mending keeps its current durability on every successful use, even without XP.
+One Minecraft Bedrock add-on with three machines: Placer, Destroyer and Enhanced Crafter. The Enhanced Crafter matches 1,244 vanilla item-ID recipe records plus three add-on recipes, keeps a locked recipe as non-consumable templates, and crafts once per redstone pulse from production stock. Version 1.4.0 moves the add-on's own code and original assets to PolyForm Noncommercial 1.0.0; earlier MIT releases retain their terms.
 
-**[下载 1.3.0](https://github.com/CreationTV/More-Functional-block/releases/tag/v1.3.0)** · [历史版本](https://github.com/CreationTV/More-Functional-block/releases) · [480 种投入物品](SUPPORTED_BLOCKS.txt) · [MIT 许可证](LICENSE)
+**[下载 1.4.0](https://github.com/CreationTV/More-Functional-block/releases/tag/v1.4.0)** · [历史版本](https://github.com/CreationTV/More-Functional-block/releases) · [480 种放置器投入物品](SUPPORTED_BLOCKS.txt) · [第三方说明](THIRD_PARTY_NOTICES.md) · [非商业许可证](LICENSE)
+
+## V1.4.0 更新
+
+- **新增增强型合成器（Enhanced Crafter）**：内置 1,244 条原版物品 ID 配方记录和 3 条本包配方，共 1,247 条；支持逐格编辑、锁定模板与红石自动合成。
+- **许可**：自 1.4.0 起，自有代码与原创素材改为非商业许可；旧版 MIT 权利与第三方材料许可保留。
 
 ## 安装
 
-目标版本为基岩版 **26.51**，在 Bedrock Dedicated Server **1.26.51.1** 上测试。其他版本尚未验证。
+目标版本为基岩版 **26.51**，针对 Bedrock Dedicated Server **1.26.51.1** 构建。其他版本尚未验证。
 
 1. 备份世界或新建测试世界。选择对应版本的 `.mcaddon`，用 Minecraft 打开。
 2. 在世界设置中启用 **More Functional block** 的行为包和资源包。
 3. 在实验选项中开启 **即将推出的创作者功能**（Upcoming Creator Features）。不需要启用 Beta API。
 
+增强型合成器的定制外观来自资源包；未启用或缺少资源包时，回退为普通竖向按钮列表。
+
 专用服务器可将 `.mcaddon` 当作 ZIP 解压，把 `Placer_BP` 放入 `behavior_packs`，把 `Placer_RP` 放入 `resource_packs`。在目标世界的两个包清单中分别追加下表对应项，保留原有条目。世界需已开启上述实验选项。
 
 | 世界包清单 | `pack_id` | `version` |
 | --- | --- | --- |
-| `world_behavior_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d01` | `[1,3,0]` |
-| `world_resource_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d05` | `[1,3,0]` |
+| `world_behavior_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d01` | `[1,4,0]` |
+| `world_resource_packs.json` | `8f2f0f0c-6a31-4f5a-9b7e-0a6b2f5c1d05` | `[1,4,0]` |
 
-这是原 Bedrock Placer 附加包的升级版。升级旧世界时沿用原包 UUID，替换两个包目录，并将两个清单里对应的版本改为 `[1,3,0]`。每个 UUID 只保留一条记录。资源包保留 `pbr` 能力声明。
+这是原 Bedrock Placer 附加包的升级版。升级旧世界时先备份，沿用原包 UUID，替换两个包目录，并将两个清单里对应的版本改为 `[1,4,0]`。每个 UUID 只保留一条记录。资源包保留 `pbr` 能力声明。
 
 ## 合成与使用
 
-在创造模式「物品」栏获取两台机器，也可以用 `/give @s mineblyat:placer 1` 和 `/give @s mineblyat:destroyer 1`。工作台上两种配方只差中心材料，每次合成一台。
+在创造模式「物品」栏获取三台机器，也可以用 `/give @s mineblyat:placer 1`、`/give @s mineblyat:destroyer 1` 和 `/give @s mineblyat:enhanced_crafter 1`。工作台上每次合成一台。
+
+放置器与破坏器的配方只差中心材料：
 
 | 左 | 中 | 右 |
 | :---: | :---: | :---: |
 | 铜锭 | 铜锭 | 铜锭 |
 | 红石粉 | 放置器用下界石英，破坏器用铁镐 | 红石粉 |
 | 铜锭 | 铜锭 | 铜锭 |
+
+增强型合成器的配方：
+
+| 左 | 中 | 右 |
+| :---: | :---: | :---: |
+| 铜锭 | 铜锭 | 铜锭 |
+| 铜锭 | 工作台 | 铜锭 |
+| 红石粉 | 投掷器 | 红石粉 |
+
+增强型合成器的配方在配方书中由铜锭、工作台、红石粉和投掷器解锁。
 
 ### 破坏器 Destroyer
 
@@ -50,11 +70,38 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 - **经验修补**　破坏器使用带有经验修补的工具时，挖任何有效目标都不消耗耐久，无需经验球。已有磨损保持不变，即使只剩一点耐久也能反复使用。这个效果只对本次选中的工具生效，不改变工具类型和采掘等级要求。
 - 自动补充工具时让上方漏斗朝下。收集产物的漏斗要放在**目标格下方**。机器正下方的漏斗会直接抽走机器里的工具，包括新工具和附魔工具。
 
-### 两台机器的共同规则
+### 放置器与破坏器的共同规则
 
 - **红石**　信号从 0 变为正数时排队一次，脚本收到信号后延迟 4 游戏刻执行。持续通电不会连发，等待执行期间的额外脉冲会被忽略。中继器指向机器时可以强充能并点亮侧边红石粉。
 - **漏斗**　上方朝下或侧面朝内的漏斗可以补货，下方漏斗可以抽取。每 8 游戏刻检查一次，每个漏斗每次最多转移 1 件。充能的漏斗会锁定。
 - **回收机器**　生存模式用任意等级的镐可回收本体。徒手或用其他工具只会掉出库存中的物品。
+
+## 增强型合成器 Enhanced Crafter
+
+普通右键打开；需要贴着它放方块时，潜行并手持该方块右键。内置 **1,244 条原版物品 ID 配方记录**与本包 **3 条机器配方**，共 **1,247 条**。匹配只看物品 ID，带额外数据变体的配方（如带图案的旗帜、已绘制的地图、迷之炖菜及含此类原料的配方）不参与匹配，其他附加包新增的配方也不会自动导入。
+
+启用资源包时，总览是定制表单按钮，右侧为锁按钮，标题显示“增强型合成器 · 未锁定”或“增强型合成器 · 已锁定”，配方区标题为“配方格（模板｜库存）”；缺少资源包时回退为普通竖向按钮列表，锁按钮是总览第一项。手动操作按格进行：点配方格，再选择放入、取回或停用，**不是原版合成台的原生拖拽界面**；界面只作用于本附加包的增强型合成器标题，不替换默认或其他界面的菜单。锁按钮在无提示时显示“锁定配方”或“解锁并编辑”，操作提示会临时占用它的文字，位置和动作不变。
+
+### 未锁定：逐格编辑
+
+九格默认全部启用，可按当前按钮操作：
+
+- **空格**　用“停用此空格”或“启用此空格”切换。停用格不参与匹配、不接收漏斗来料；格内有库存时须先取回，才能停用。
+- **取回**　点某一格，按钮显示为“取回整格：物品名 ×数量”，例如“取回整格：铁锭 ×3”。物品回到背包，放不下时不取出。
+- **放料**　背包里有可放入物品时，显示“放入 1 个物品…”和“放入整叠物品…”，再选来源。每格只放同一种可堆叠物品，不超过其原版最大堆叠上限；不可堆叠物品最多 1 件。
+- **背包一览**　只读查看，不直接搬运物品。
+- **锁定**　装好有效配方后，点右侧锁按钮（初始文字“锁定配方”）。每格留下 1 件不消耗的**模板**，其余物品留在原格作为**生产库存**；解锁前不能手动放取、停用或启用。
+
+点锁按钮（已锁定时初始文字“解锁并编辑”）可解锁：模板先回原格，与剩余库存合并至原版上限，多余部分放回背包；背包无法容下全部溢出物时保持锁定且不丢物品。成功后模板清空，九格全部恢复启用。
+
+### 红石与输出
+
+- **一次脉冲只合成一次**　未锁定和已锁定均可由红石触发。信号从 0 变为正数时排队一次，延迟 4 游戏刻执行；持续通电不连发，等待中的额外脉冲忽略。未锁定从原料格各扣 1 件，锁定后从生产库存各扣 1 件；任一原料不足则不扣料、不产出。总览的合成结果只是预览，不会直接放进背包，实际产出必须靠红石触发。
+- **竖直两格橡木木板示例**　在竖直相邻两格（例如第 1 格和第 4 格）各放 1 块橡木木板并锁定。两格各留 1 件模板，**2 块模板不计入库存**。上方漏斗再输入 5 块橡木木板，分入两格生产库存为 **3+2**（上格 3、下格 2）。一次红石脉冲从两格各消耗 1 块，产出 **4 根木棍**；第二次再产出 4 根，**两次共 8 根木棍**。此时生产库存剩 **1+0**，两个模板仍在；再触发时因一格库存不足，不会继续产出。
+- **正面输出**　产物与合成剩余物（如空桶）从正面一格输出：前方是容器时先合并同类未满堆叠，再找空格；放不下或前方不是容器时，从该格中心掉出。产物请在前方用容器接收或及时拾取。
+- **漏斗补料**　上方朝下或四个侧面向内的未充能漏斗，每 8 游戏刻检查一次，每个每次最多送入 1 件。未锁时送入可接收的启用格；锁定后只送入对应模板的同物品、同变体库存，不覆盖模板。同种材料先给空着的目标格各 1 件；没有空位后，每次给库存较少的同类格加 1 件，直到该物品的原版最大堆叠上限（如 64、16 或 1）。混装漏斗先搬可接受的物品，当前物品无处可放时才尝试下一种。
+- **下方抽取**　正下方的未充能漏斗每 8 游戏刻检查一次，每次从生产库存抽 1 件；它不抽模板，也不抽取正面输出的成品。
+- **回收**　生存模式用任意等级的镐可回收机器，模板与生产库存随机器保留。
 
 ## 放置器 Placer
 
@@ -88,6 +135,8 @@ One Minecraft Bedrock add-on with two nine-slot machines. Each redstone pulse pl
 
 放置器仅处理[清单](SUPPORTED_BLOCKS.txt)中的物品。种植按已适配的基底和环境判断，特殊地形或其他附加包的基底可能无法识别。暂不支持台阶、门、床、装有物品的潜影盒等特殊方块。比较器暂时无法读取库存，漏斗矿车和投掷器直接注入尚未适配。高频电路中，搬运时序与原版漏斗可能有差异。
 
+增强型合成器只匹配内置配方表，带额外数据变体的配方和其他附加包的配方不支持，也不会自动导入。**比较器读取、原生拖拽界面和投掷器直接进料尚未实现；完整原版时序尚未验证。客户端显示、触屏和多人操作尚未实测。隔离服已验证漏斗均摊、木棍合成、短脉冲和重启保留模板。测试电路中，增强型合成器受电后没有点亮相邻红石灯。**
+
 ## 从源码构建
 
 需要 Node.js 22 或更高版本和 npm。依赖版本记录在 `package-lock.json`。
@@ -104,11 +153,13 @@ npm run verify
 
 | 路径 | 内容 |
 | --- | --- |
-| [src/](src/) | 工具筛选、破坏、放置逻辑、方向、方块清单、红石、漏斗和音效 |
+| [src/](src/) | 三台机器的逻辑、增强合成器的配方／界面／运行适配、方向、红石、漏斗和音效 |
 | [packs/](packs/) | 方块、物品、配方、模型、像素材质和中英文文本 |
-| [tests/](tests/) | 挖掘、放置、红石、漏斗、方向、声音与方块注册表测试 |
+| [tests/](tests/) | 挖掘、放置、增强合成、配方表、红石、漏斗、界面动作、方向、声音与方块注册表测试 |
 | [scripts/](scripts/) | 构建、校验和素材生成工具。修改贴图生成器后运行 `npm run assets` |
 
 ## 许可证
 
-项目代码和原创素材采用 [MIT 许可证](LICENSE)。本项目是独立开发的 Minecraft 附加包，与 Mojang 或 Microsoft 没有隶属关系。
+自 **1.4.0** 起，本项目自有代码与原创素材采用 [PolyForm Noncommercial 1.0.0 非商业许可证](LICENSE)，商业使用不在授权范围内。**1.3.0 及更早的 MIT 版本不追溯变更**，已取得的 MIT 权利继续有效。第三方材料沿用各自原许可，详见[第三方说明](THIRD_PARTY_NOTICES.md)。
+
+本项目是独立开发的 Minecraft 附加包，与 Mojang 或 Microsoft 没有隶属关系。
